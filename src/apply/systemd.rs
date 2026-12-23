@@ -1,3 +1,6 @@
+use std::fs;
+use std::os::unix::fs::MetadataExt;
+use std::path::Path;
 use std::process::Command;
 
 use anyhow::{bail, Context, Result};
@@ -7,6 +10,60 @@ use crate::apply::privilege::run_as_user_status;
 use crate::diff::{ServiceChange, ServiceScope};
 
 const OFFLINE_ROOT_FLAG: &str = "--root=/";
+const ROOT_DIRECTORY_PATH: &str = "/";
+const PID1_ROOT_DIRECTORY_PATH: &str = "/proc/1/root";
+const SYSTEMD_BOOTED_MARKER_PATH: &str = "/run/systemd/system";
+
+
+fn is_different_root_identity(
+    current_root_identity: (u64, u64),
+    pid1_root_identity: (u64, u64),
+) -> bool {
+    current_root_identity != pid1_root_identity
+}
+
+
+pub fn is_running_in_chroot() -> bool {
+    let Ok(current_root_metadata) = fs::metadata(ROOT_DIRECTORY_PATH) else {
+        return false;
+    };
+    let Ok(pid1_root_metadata) = fs::metadata(PID1_ROOT_DIRECTORY_PATH) else {
+        return false;
+    };
+    is_different_root_identity(
+        (current_root_metadata.dev(), current_root_metadata.ino()),
+        (pid1_root_metadata.dev(), pid1_root_metadata.ino()),
+    )
+}
+
+
+pub fn is_chroot_or_no_systemd() -> bool {
+    is_running_in_chroot() || !Path::new(SYSTEMD_BOOTED_MARKER_PATH).is_dir()
+}
+
+
+fn build_system_systemctl_arguments(
+    systemctl_action: &str,
+    unit_name: &str,
+    should_apply_now: bool,
+    use_offline_root: bool,
+) -> Vec<String> {
+    if use_offline_root {
+        vec![
+            OFFLINE_ROOT_FLAG.to_string(),
+            systemctl_action.to_string(),
+            unit_name.to_string(),
+        ]
+    } else if should_apply_now {
+        vec![
+            systemctl_action.to_string(),
+            "--now".to_string(),
+            unit_name.to_string(),
+        ]
+    } else {
+        vec![systemctl_action.to_string(), unit_name.to_string()]
+    }
+}
 
 
 fn build_busless_user_systemctl_arguments(
@@ -22,33 +79,40 @@ fn build_busless_user_systemctl_arguments(
 }
 
 
-pub fn apply_service(service_change: &ServiceChange) -> Result<()> {
+pub fn apply_service(service_change: &ServiceChange, force_boot_only: bool) -> Result<()> {
     let systemctl_action = if service_change.enable {
         "enable"
     } else {
         "disable"
     };
-    let should_apply_now = service_change.now && !in_btrfs_transaction();
+    let detected_chroot_or_offline = is_chroot_or_no_systemd();
+    let should_apply_now = service_change.now
+        && !force_boot_only
+        && !in_btrfs_transaction()
+        && !detected_chroot_or_offline;
+    let use_offline_root = detected_chroot_or_offline || in_btrfs_transaction();
 
     match &service_change.scope {
         ServiceScope::System => {
-            let mut systemctl_command = Command::new("systemctl");
-            systemctl_command.arg(systemctl_action);
-            if should_apply_now {
-                systemctl_command.arg("--now");
-            }
-            systemctl_command.arg(&service_change.unit);
-            let exit_status = systemctl_command.status().with_context(|| {
-                format!(
-                    "failed to run systemctl {systemctl_action} for {}",
-                    service_change.unit
-                )
-            })?;
+            let systemctl_arguments = build_system_systemctl_arguments(
+                systemctl_action,
+                &service_change.unit,
+                should_apply_now,
+                use_offline_root,
+            );
+            let exit_status = Command::new("systemctl")
+                .args(&systemctl_arguments)
+                .status()
+                .with_context(|| {
+                    format!(
+                        "failed to run systemctl {systemctl_action} for {}",
+                        service_change.unit
+                    )
+                })?;
             if !exit_status.success() {
-                let now_flag_label = if should_apply_now { " --now" } else { "" };
                 bail!(
-                    "systemctl {systemctl_action}{now_flag_label} {} failed with status {exit_status}",
-                    service_change.unit
+                    "systemctl {} failed with status {exit_status}",
+                    systemctl_arguments.join(" ")
                 );
             }
         }
@@ -129,6 +193,39 @@ mod tests {
                 "--root=/".to_string(),
                 "disable".to_string(),
                 "archdevel-nobus.service".to_string(),
+            ]
+        );
+    }
+
+
+    #[test]
+    fn detects_chroot_root_identity_difference() {
+        assert!(!is_different_root_identity((2049, 2), (2049, 2)));
+        assert!(is_different_root_identity((2050, 2), (2049, 2)));
+        assert!(is_different_root_identity((2049, 256), (2049, 2)));
+    }
+
+
+    #[test]
+    fn builds_system_systemctl_arguments_for_live_boot_only_and_chroot() {
+        assert_eq!(
+            build_system_systemctl_arguments("enable", "sshd.service", true, false),
+            vec![
+                "enable".to_string(),
+                "--now".to_string(),
+                "sshd.service".to_string(),
+            ]
+        );
+        assert_eq!(
+            build_system_systemctl_arguments("enable", "greetd.service", false, false),
+            vec!["enable".to_string(), "greetd.service".to_string()]
+        );
+        assert_eq!(
+            build_system_systemctl_arguments("enable", "NetworkManager.service", false, true),
+            vec![
+                "--root=/".to_string(),
+                "enable".to_string(),
+                "NetworkManager.service".to_string(),
             ]
         );
     }

@@ -725,6 +725,33 @@ test_systemd_boot_only_and_global_user() {
     assert_file_missing /home/adnobus/.config/systemd/user/default.target.wants/archdevel-nobus.service
 }
 
+# 17. Built-in Lua serializers, --boot-only flag, and read-only archdevel init
+test_serializers_boot_only_and_init() {
+    local state="${STATE_DIR}/17_serializers.json"
+    local init_directory="/var/tmp/archdevel-init-test"
+    rm -rf /var/tmp/archdevel-flag-bootonly-ran "${init_directory}" "${state}"
+
+    "${ARCHDEVEL}" apply "${FIXTURES}/13_serializers_and_boot_only" --boot-only --skip --state "${state}"
+
+    assert_contains "$(cat /etc/archdevel-test/serialized.json)" '"app": "archdevel"' "serialized json app"
+    assert_contains "$(cat /etc/archdevel-test/serialized.json)" '"enabled": true' "serialized json enabled"
+    assert_contains "$(cat /etc/archdevel-test/serialized.ini)" "[main]" "serialized ini section"
+    assert_contains "$(cat /etc/archdevel-test/serialized.ini)" "item = alpha" "serialized ini repeated key"
+    assert_contains "$(cat /etc/archdevel-test/serialized.toml)" "[default_session]" "serialized toml section"
+    assert_contains "$(cat /etc/archdevel-test/serialized.toml)" 'command = "sway"' "serialized toml value"
+
+    systemctl is-enabled archdevel-flag-bootonly.service >/dev/null
+    assert_file_missing /var/tmp/archdevel-flag-bootonly-ran
+
+    "${ARCHDEVEL}" init "${init_directory}" --with-systemd
+    "${ARCHDEVEL}" validate "${init_directory}" >/dev/null
+    assert_contains "$(cat "${init_directory}/profiles/packages.lua")" "pacman = {" "init packages lua has pacman table"
+    assert_contains "$(cat "${init_directory}/init.lua")" "archdevel-flag-bootonly.service" "init lua includes enabled unit"
+
+    systemctl disable archdevel-flag-bootonly.service >/dev/null 2>&1 || true
+    rm -rf "${init_directory}"
+}
+
 run_test "01_bundled_configs_validate_and_diff" test_bundled_configs_validate_and_diff
 run_test "02_non_root_refusal" test_non_root_refusal
 run_test "03_global_files_mode_drift_and_idempotency" test_global_files_mode_drift_and_idempotency
@@ -741,6 +768,7 @@ run_test "13_strict_base_and_kernel_failsafe" test_strict_base_and_kernel_failsa
 run_test "14_offline_cache_reinstall" test_offline_cache_reinstall
 run_test "15_btrfs_transactional" test_btrfs_transactional
 run_test "16_systemd_boot_only_and_global_user" test_systemd_boot_only_and_global_user
+run_test "17_serializers_boot_only_and_init" test_serializers_boot_only_and_init
 
 printf '\n=== Summary ===\n'
 printf 'Passed:  %d\n' "${PASS_COUNT}"

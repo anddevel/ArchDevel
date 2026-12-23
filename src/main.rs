@@ -118,6 +118,7 @@ fn main() -> Result<()> {
             common: common_arguments,
             skip,
             offline,
+            boot_only,
             btrfs_transactional,
             btrfs_snapshot_dir,
             btrfs_no_switch,
@@ -129,6 +130,7 @@ fn main() -> Result<()> {
             let apply_options = apply::ApplyOptions {
                 skip_confirm: skip,
                 offline,
+                boot_only,
                 btrfs_transactional,
                 btrfs_snapshot_dir,
                 btrfs_no_switch,

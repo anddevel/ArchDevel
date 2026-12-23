@@ -72,7 +72,7 @@ An entrypoint `init.lua` returns a table matching:
   - Setting `uses_pacman_db = true` tells `diff` to coordinate with the `pacman` DB (so strict mode keeps declared packages and uses `pacman -Qq` when `list_cmd` is omitted) — ideal for Lua-defined AUR backends using `paru`, `yay`, `pikaur`, etc.
 - `files`: map of absolute path -> `{ source | content | symlink, mode, validate_cmd, on_change }`
 - `systemd`: `{ enable = {...}, enable_boot_only = {...}, disable = {...}, disable_boot_only = {...}, global_user_enable = {...}, global_user_disable = {...} }`
-  - `enable` / `disable` apply with `--now` (except inside `--btrfs-transactional`).
+  - `enable` / `disable` apply with `--now` (except when `--boot-only`, chroot/non-systemd detection, or `--btrfs-transactional` is active, in which case `--root=/` is used without `--now`).
   - `enable_boot_only` / `disable_boot_only` omit `--now` (ideal for display managers like `greetd.service` and bus-less per-user units via `runuser -u <user> -- systemctl --user --root=/`).
   - `global_user_enable` / `global_user_disable` (top-level only) run `systemctl --global enable|disable` (ideal for `pipewire`, `wireplumber`, etc.).
 - `hooks`: `{ post_apply = {...} }`
@@ -83,6 +83,9 @@ Global helpers under `archdevel`:
   - String arrays are concatenated and deduplicated while preserving first-seen order.
   - The `users` array is merged by `user.name`, preserving first-seen order so the first declared user remains deterministic.
 - `archdevel.dir_files(src_dir, dst_dir, opts)` recursively expands a directory of files into a `files`-compatible map (supporting optional `mode`, `on_change`, and `validate_cmd` in `opts`).
+- `archdevel.to_json(value, opts)` serializes a Lua table/value to JSON (`opts.pretty` defaults to `true`).
+- `archdevel.to_ini(table)` serializes a Lua table to INI with nested `[section.sub]` headers and repeated keys for scalar arrays.
+- `archdevel.to_toml(table)` serializes a Lua table to TOML (scalars before tables, bare/escaped keys, inline arrays, `[table]`, and `[[array_of_tables]]`).
 
 `require(...)` resolves modules relative to the config directory containing `init.lua`.
 
@@ -90,4 +93,5 @@ Global helpers under `archdevel`:
 
 - `archdevel validate <config> [--mode additive|strict] [--state PATH]` — Evaluate and validate the Lua config, printing a summary.
 - `archdevel diff <config> [--mode additive|strict] [--state PATH]` — Inspect the live system and state file and print the diff plan without mutating anything.
-- `archdevel apply <config> [--skip] [--offline] [--btrfs-transactional] [--btrfs-snapshot-dir PATH] [--btrfs-no-switch] [--mode additive|strict] [--state PATH]` — Print the diff plan (including hooks and any partial-upgrade warning), prompt `[y/N]` (bypassed with `--skip`), apply changes in order (`global files` -> `pacman installs` -> `users (create/update)` -> `AUR & extra installs` -> `user files` -> `strict removals` -> `systemd` -> `hooks`), and save state incrementally after each phase.
+- `archdevel apply <config> [--skip] [--offline] [--boot-only] [--btrfs-transactional] [--btrfs-snapshot-dir PATH] [--btrfs-no-switch] [--mode additive|strict] [--state PATH]` — Print the diff plan (including hooks and any partial-upgrade warning), prompt `[y/N]` (bypassed with `--skip`), apply changes in order (`global files` -> `pacman installs` -> `users (create/update)` -> `extra backend installs` -> `user files` -> `strict removals` -> `systemd` -> `hooks`), and save state incrementally after each phase. `--boot-only` suppresses `--now` on systemd units and is enabled automatically inside a chroot or non-systemd environment (`arch-chroot /mnt` from `archiso`).
+- `archdevel init <output> [--leaf-only] [--with-systemd] [--force]` — Inspect the live system and write a starter Lua config directory (`init.lua` + `profiles/packages.lua`).

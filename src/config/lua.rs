@@ -202,6 +202,7 @@ pub fn load_config(input_config_path: &Path) -> Result<(SystemConfig, PathBuf)> 
         })?;
 
     register_dir_files_helper(&lua_runtime, &config_directory)?;
+    crate::config::serialize::register_serializer_helpers(&lua_runtime)?;
 
     let chunk_display_name = entrypoint_path.to_string_lossy().into_owned();
     let evaluated_value: Value = lua_runtime
@@ -1112,6 +1113,68 @@ return {
             .unwrap_err()
             .to_string()
             .contains("contradictory"));
+
+        let _ = fs::remove_dir_all(&temporary_directory);
+    }
+
+
+    #[test]
+    fn serializers_generate_file_contents_in_lua() {
+        let temporary_directory = std::env::temp_dir().join(format!(
+            "archdevel-serializers-lua-test-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&temporary_directory);
+        fs::create_dir_all(&temporary_directory).unwrap();
+        fs::write(
+            temporary_directory.join("init.lua"),
+            r#"
+return {
+  files = {
+    ["/etc/test/app.json"] = {
+      content = archdevel.to_json({ name = "demo", enabled = true }),
+    },
+    ["/etc/test/app.compact.json"] = {
+      content = archdevel.to_json({ name = "demo" }, { pretty = false }),
+    },
+    ["/etc/test/app.ini"] = {
+      content = archdevel.to_ini({ main = { font = "monospace", tag = { "a", "b" } } }),
+    },
+    ["/etc/test/app.toml"] = {
+      content = archdevel.to_toml({ terminal = { vt = 1 } }),
+    },
+  },
+}
+"#,
+        )
+        .unwrap();
+
+        let (loaded_config, _config_dir) =
+            load_config(&temporary_directory).expect("serializer config should load");
+        let json_content = loaded_config.files["/etc/test/app.json"]
+            .content
+            .as_deref()
+            .unwrap();
+        assert!(json_content.contains("\"name\": \"demo\""));
+        assert!(json_content.contains("\"enabled\": true"));
+
+        let compact_content = loaded_config.files["/etc/test/app.compact.json"]
+            .content
+            .as_deref()
+            .unwrap();
+        assert_eq!(compact_content, "{\"name\":\"demo\"}");
+
+        let ini_content = loaded_config.files["/etc/test/app.ini"]
+            .content
+            .as_deref()
+            .unwrap();
+        assert!(ini_content.contains("[main]\nfont = monospace\ntag = a\ntag = b\n"));
+
+        let toml_content = loaded_config.files["/etc/test/app.toml"]
+            .content
+            .as_deref()
+            .unwrap();
+        assert_eq!(toml_content, "[terminal]\nvt = 1\n");
 
         let _ = fs::remove_dir_all(&temporary_directory);
     }

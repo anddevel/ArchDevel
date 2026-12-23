@@ -31,6 +31,7 @@ const USER_SERVICE_PREFIX: &str = "user:";
 pub struct ApplyOptions {
     pub skip_confirm: bool,
     pub offline: bool,
+    pub boot_only: bool,
     pub btrfs_transactional: bool,
     pub btrfs_snapshot_dir: PathBuf,
     pub btrfs_no_switch: bool,
@@ -121,6 +122,14 @@ pub fn run_apply(
 
     let mut working_state = initial_state.clone();
     let is_strict_mode = system_config.mode == ReconcileMode::Strict;
+    let detected_chroot_or_offline = systemd::is_chroot_or_no_systemd();
+    let force_boot_only =
+        apply_options.boot_only || btrfs::in_btrfs_transaction() || detected_chroot_or_offline;
+    if detected_chroot_or_offline && !apply_options.boot_only && !btrfs::in_btrfs_transaction() {
+        println!(
+            "==> Detected chroot or non-systemd environment; managing systemd units in boot-only mode (skipping --now)."
+        );
+    }
 
     // 1. Global files (including /etc/pacman.conf) + global on_change hooks.
     apply_global_files(system_config, &mut working_state, state_file_path)?;
@@ -154,6 +163,7 @@ pub fn run_apply(
     disable_planned_services(
         &diff_plan,
         is_strict_mode,
+        force_boot_only,
         &mut working_state,
         state_file_path,
     )?;
@@ -173,6 +183,7 @@ pub fn run_apply(
         system_config,
         &diff_plan,
         is_strict_mode,
+        force_boot_only,
         &mut working_state,
         state_file_path,
     )?;
@@ -418,6 +429,7 @@ fn collect_declared_services(system_config: &SystemConfig) -> BTreeSet<String> {
 fn disable_planned_services(
     diff_plan: &DiffPlan,
     is_strict_mode: bool,
+    force_boot_only: bool,
     working_state: &mut State,
     state_file_path: &Path,
 ) -> Result<()> {
@@ -426,7 +438,7 @@ fn disable_planned_services(
 
     for service_change in &diff_plan.services {
         if !service_change.enable {
-            systemd::apply_service(service_change)?;
+            systemd::apply_service(service_change, force_boot_only)?;
             if is_strict_mode {
                 managed_service_keys
                     .remove(&service_state_key(&service_change.scope, &service_change.unit));
@@ -499,12 +511,13 @@ fn enable_planned_services(
     system_config: &SystemConfig,
     diff_plan: &DiffPlan,
     is_strict_mode: bool,
+    force_boot_only: bool,
     working_state: &mut State,
     state_file_path: &Path,
 ) -> Result<()> {
     for service_change in &diff_plan.services {
         if service_change.enable {
-            systemd::apply_service(service_change)?;
+            systemd::apply_service(service_change, force_boot_only)?;
         }
     }
 

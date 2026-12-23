@@ -115,6 +115,10 @@ pub enum Command {
         #[arg(long)]
         offline: bool,
 
+        /// Enable/disable systemd units on disk without starting/stopping them (auto-enabled in chroot)
+        #[arg(long)]
+        boot_only: bool,
+
         /// Opt-in: snapshot root (Btrfs) and apply inside the snapshot via systemd-nspawn
         #[arg(long)]
         btrfs_transactional: bool,

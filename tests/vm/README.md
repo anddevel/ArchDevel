@@ -85,6 +85,41 @@ archdevel apply /opt/archdevel-test/configs/simple
 ./tests/vm/vm.sh down
 ```
 
+## Persistent Local VMs (`tests/vm/persistent.sh`)
+
+To keep a permanent Arch Linux VM initialized from the same cached cloud image (`~/.cache/archdevel-vm/Arch-Linux-x86_64-cloudimg.qcow2`) without affecting the disposable test suite:
+
+- Stored outside the repo at `~/.local/share/archdevel-vms/<name>/` (override with `ARCHDEVEL_PERSISTENT_VM_DIR`).
+- Uses a **standalone** `disk.qcow2` created via `qemu-img convert` (no backing-file dependency on the image cache).
+- `stop` preserves the disk, SSH keys, cloud-init seed, and config; `./tests/vm/run.sh` never touches it.
+
+```bash
+# Create a permanent 30G standalone VM (default name: main, SSH port 2222)
+./tests/vm/persistent.sh create --disk 30G --memory 4096 --cpus 2
+
+# Start headless or with a GUI window
+./tests/vm/persistent.sh start
+./tests/vm/persistent.sh start --gui
+
+# Build and upload archdevel + configs/ + examples/ into /opt/archdevel/
+./tests/vm/persistent.sh sync
+
+# Connect over SSH as root
+./tests/vm/persistent.sh ssh
+
+# Gracefully power off (preserves everything)
+./tests/vm/persistent.sh stop
+
+# Manage internal qcow2 snapshots (stop VM first to create/restore/delete)
+./tests/vm/persistent.sh snapshot create clean-base
+./tests/vm/persistent.sh snapshot list
+./tests/vm/persistent.sh snapshot restore clean-base
+
+# List or delete VMs
+./tests/vm/persistent.sh list
+./tests/vm/persistent.sh destroy --name main --yes
+```
+
 ## E2E Test Scenarios
 
 | # | Test | What it verifies |
@@ -105,3 +140,4 @@ archdevel apply /opt/archdevel-test/configs/simple
 | 14 | `14_offline_cache_reinstall` | Offline `--offline` reinstall of `tree` directly from `/var/cache/pacman/pkg/` |
 | 15 | `15_btrfs_transactional` | On Btrfs roots, runs real `--btrfs-transactional --btrfs-no-switch` apply + failure snapshot cleanup; on non-Btrfs roots, verifies clean preflight refusal |
 | 16 | `16_systemd_boot_only_and_global_user` | Boot-only system units (no `--now`), `systemctl --global` user units, bus-less per-user units, and `archdevel.dir_files` |
+| 17 | `17_serializers_boot_only_and_init` | `archdevel.to_json`/`to_ini`/`to_toml` Lua serializers, `--boot-only` CLI flag suppressing `--now`, and read-only `archdevel init --with-systemd` validation |

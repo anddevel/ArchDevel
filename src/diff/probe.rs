@@ -483,10 +483,19 @@ pub fn parse_unit_enabled_state(systemctl_stdout: &str) -> Option<bool> {
 
 fn is_unit_enabled(unit_name: &str, service_scope: &ServiceScope) -> bool {
     let command_output = match service_scope {
-        ServiceScope::System => Command::new("systemctl")
-            .args(["is-enabled", unit_name])
-            .output()
-            .ok(),
+        ServiceScope::System => {
+            if crate::apply::systemd::is_chroot_or_no_systemd() {
+                Command::new("systemctl")
+                    .args([OFFLINE_ROOT_FLAG, "is-enabled", unit_name])
+                    .output()
+                    .ok()
+            } else {
+                Command::new("systemctl")
+                    .args(["is-enabled", unit_name])
+                    .output()
+                    .ok()
+            }
+        }
         ServiceScope::GlobalUser => Command::new("systemctl")
             .args(["--global", "is-enabled", unit_name])
             .output()

@@ -258,6 +258,9 @@ pub fn run_in_btrfs_transaction(
     if apply_options.offline {
         nspawn_command.arg("--offline");
     }
+    if apply_options.boot_only {
+        nspawn_command.arg("--boot-only");
+    }
 
     println!(
         "==> Applying inside snapshot via systemd-nspawn ({})",

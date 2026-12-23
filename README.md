@@ -6,7 +6,7 @@ A single-binary declarative configuration engine for Arch Linux / CachyOS powere
 
 ## Key Features & Safety
 
-- **Embedded Lua 5.4 DSL:** Compose modular profiles with `archdevel.merge(...)`, deploy directory trees recursively with `archdevel.dir_files(...)`, generate config files dynamically in Lua, and detect hardware conditionally via `/proc` and `/sys`.
+- **Embedded Lua 5.4 DSL:** Compose modular profiles with `archdevel.merge(...)`, deploy directory trees recursively with `archdevel.dir_files(...)`, generate typed config files with `archdevel.to_json`, `archdevel.to_ini`, and `archdevel.to_toml`, and detect hardware conditionally via `/proc` and `/sys`.
 - **Packages & Pluggable Backends:** Native `pacman` plus fully generic Lua-defined backends (`list_cmd`, `install_cmd`, `remove_cmd`, `as_user`, `uses_pacman_db`, `{pkg}`/`{pkgs}` batching). AUR helpers (`paru`, `yay`, `pikaur`, etc.) are configured in Lua — no AUR code is hardcoded in Rust, so users who don't want AUR don't need it.
 - **Safe File Management:** Binary-safe deployment with unified diffs, interactive conflict prompts (`[o]verwrite`, `[b]ackup`, `[s]kip`, `[d]iff`), symlink safety, atomic same-directory staging, pre-commit `validate_cmd` checks, and `on_change` / `post_apply` hooks.
 - **Live-System Failsafes:**
@@ -107,6 +107,9 @@ sudo archdevel apply examples/cachyos-minimal --mode strict --skip
 # Reinstall cached packages without network access
 sudo archdevel apply examples/cachyos-minimal --offline
 
+# Enable/disable units on disk without --now (also auto-enabled in arch-chroot /mnt)
+sudo archdevel apply examples/cachyos-minimal --boot-only
+
 # Apply inside an isolated Btrfs snapshot (requires Btrfs root + systemd-nspawn)
 sudo archdevel apply examples/cachyos-minimal --btrfs-transactional
 ```
@@ -120,7 +123,7 @@ cargo test --locked
 
 ## Local VM Testing
 
-Run the 16-scenario end-to-end test suite inside a disposable Arch Linux QEMU/KVM VM (or against an existing VM via `--ssh`):
+Run the 17-scenario end-to-end test suite inside a disposable Arch Linux QEMU/KVM VM (or against an existing VM via `--ssh`):
 
 ```bash
 ./tests/vm/vm.sh check
