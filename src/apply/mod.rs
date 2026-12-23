@@ -8,13 +8,13 @@ pub mod systemd;
 pub mod users;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
 use crate::config::{ReconcileMode, SystemConfig};
-use crate::diff::render::render_plan;
+use crate::diff::render::{display_plan, ColorMode};
 use crate::diff::{
     compute_plan, resolve_user_target, DiffPlan, FileChangeKind, ServiceScope, SystemSnapshot,
     UserChangeKind,
@@ -34,6 +34,8 @@ pub struct ApplyOptions {
     pub btrfs_transactional: bool,
     pub btrfs_snapshot_dir: PathBuf,
     pub btrfs_no_switch: bool,
+    pub no_pager: bool,
+    pub color_mode: ColorMode,
 }
 
 
@@ -78,11 +80,14 @@ pub fn run_apply(
 ) -> Result<()> {
     privilege::ensure_root()?;
 
+    let should_page_apply =
+        !apply_options.no_pager && !apply_options.skip_confirm && io::stdin().is_terminal();
+
     // Opt-in Btrfs transactional mode snapshots `/` and re-runs apply inside nspawn.
     if apply_options.btrfs_transactional && !btrfs::in_btrfs_transaction() {
         let system_snapshot = SystemSnapshot::probe(system_config, initial_state)?;
         let diff_plan = compute_plan(system_config, initial_state, &system_snapshot);
-        print!("{}", render_plan(&diff_plan));
+        display_plan(&diff_plan, apply_options.color_mode, should_page_apply)?;
         if diff_plan.is_empty() {
             return Ok(());
         }
@@ -103,7 +108,7 @@ pub fn run_apply(
 
     let system_snapshot = SystemSnapshot::probe(system_config, initial_state)?;
     let diff_plan = compute_plan(system_config, initial_state, &system_snapshot);
-    print!("{}", render_plan(&diff_plan));
+    display_plan(&diff_plan, apply_options.color_mode, should_page_apply)?;
     if diff_plan.is_empty() {
         return Ok(());
     }

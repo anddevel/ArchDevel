@@ -7,7 +7,8 @@ use std::process::Command;
 use anyhow::{bail, Context, Result};
 
 use crate::apply::privilege::run_as_user_output;
-use crate::config::SystemConfig;
+use crate::config::{ReconcileMode, SystemConfig};
+use crate::diff::pacman::{parse_pacman_info, strip_version_constraint, PacmanPackageInfo};
 use crate::diff::{resolve_user_target, ExistingUser, ProbedPath, ServiceScope, SystemSnapshot};
 use crate::state::State;
 
@@ -22,8 +23,20 @@ const PERMISSION_BITS_MASK: u32 = 0o7777;
 
 impl SystemSnapshot {
     pub fn probe(system_config: &SystemConfig, persisted_state: &State) -> Result<Self> {
-        let pacman_installed = probe_pacman_query("-Qq")?;
-        let pacman_explicit = probe_pacman_query("-Qqe")?;
+        let pacman_local_db = probe_pacman_local_db()?;
+        let mut pacman_installed = BTreeSet::new();
+        let mut pacman_explicit = BTreeSet::new();
+        for info in pacman_local_db.values() {
+            pacman_installed.insert(info.name.clone());
+            if info.explicit {
+                pacman_explicit.insert(info.name.clone());
+            }
+        }
+        let pacman_sync_db = if should_probe_sync_db(system_config, &pacman_local_db) {
+            probe_pacman_sync_db()
+        } else {
+            BTreeMap::new()
+        };
         let outdated_packages = probe_outdated_packages();
         let backend_packages = probe_backends(system_config)?;
         let users = probe_users();
@@ -37,6 +50,8 @@ impl SystemSnapshot {
         Ok(Self {
             pacman_installed,
             pacman_explicit,
+            pacman_local_db,
+            pacman_sync_db,
             outdated_packages,
             backend_packages,
             users,
@@ -49,35 +64,81 @@ impl SystemSnapshot {
 }
 
 
-fn probe_pacman_query(pacman_query_flag: &str) -> Result<BTreeSet<String>> {
+pub fn probe_pacman_local_db() -> Result<BTreeMap<String, PacmanPackageInfo>> {
     let command_output = Command::new("pacman")
-        .arg(pacman_query_flag)
+        .env("LC_ALL", "C")
+        .arg("-Qi")
         .output()
-        .with_context(|| format!("failed to run `pacman {pacman_query_flag}`"))?;
+        .context("failed to run `pacman -Qi`")?;
     if !command_output.status.success() {
         let stderr_message = String::from_utf8_lossy(&command_output.stderr);
         bail!(
-            "`pacman {pacman_query_flag}` failed with status {}: {}",
+            "`pacman -Qi` failed with status {}: {}",
             command_output.status,
             stderr_message.trim()
         );
     }
+    Ok(parse_pacman_info(&String::from_utf8_lossy(
+        &command_output.stdout,
+    )))
+}
 
-    let mut installed_packages = BTreeSet::new();
-    for output_line in String::from_utf8_lossy(&command_output.stdout).lines() {
-        let package_name = output_line.trim();
-        if !package_name.is_empty() {
-            installed_packages.insert(package_name.to_string());
+
+fn should_probe_sync_db(
+    system_config: &SystemConfig,
+    local_db: &BTreeMap<String, PacmanPackageInfo>,
+) -> bool {
+    if system_config.mode == ReconcileMode::Strict {
+        return true;
+    }
+    for entry in &system_config.packages.pacman {
+        if !local_db.contains_key(strip_version_constraint(entry)) {
+            return true;
         }
     }
-    Ok(installed_packages)
+    for (backend_name, package_list) in &system_config.packages.extra {
+        if system_config
+            .backends
+            .get(backend_name)
+            .is_some_and(|backend| backend.uses_pacman_db && backend.list_cmd.is_empty())
+        {
+            for entry in package_list {
+                if !local_db.contains_key(strip_version_constraint(entry)) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+
+/// Best-effort probe of the pacman sync database (`pacman -Si`) for resolving package groups,
+/// virtual providers, and transitive dependencies of packages not yet installed.
+/// Returns an empty map if the sync database is unavailable (e.g. offline or not yet synced).
+pub fn probe_pacman_sync_db() -> BTreeMap<String, PacmanPackageInfo> {
+    let Ok(command_output) = Command::new("pacman")
+        .env("LC_ALL", "C")
+        .arg("-Si")
+        .output()
+    else {
+        return BTreeMap::new();
+    };
+    if !command_output.status.success() {
+        return BTreeMap::new();
+    }
+    parse_pacman_info(&String::from_utf8_lossy(&command_output.stdout))
 }
 
 
 /// Advisory check for packages that have newer versions in the sync DB.
 /// Returns an empty list if `pacman -Qu` exits 1 (up to date) or cannot run.
 pub fn probe_outdated_packages() -> Vec<String> {
-    let Ok(command_output) = Command::new("pacman").arg("-Qu").output() else {
+    let Ok(command_output) = Command::new("pacman")
+        .env("LC_ALL", "C")
+        .arg("-Qu")
+        .output()
+    else {
         return Vec::new();
     };
     if !command_output.status.success() {

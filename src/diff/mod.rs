@@ -1,6 +1,8 @@
+pub mod pacman;
 pub mod probe;
 pub mod render;
 
+pub use pacman::PacmanPackageInfo;
 pub use probe::{lookup_user_home, lookup_user_ids, probe_outdated_packages};
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -36,6 +38,8 @@ pub enum ProbedPath {
 pub struct SystemSnapshot {
     pub pacman_installed: BTreeSet<String>,
     pub pacman_explicit: BTreeSet<String>,
+    pub pacman_local_db: BTreeMap<String, PacmanPackageInfo>,
+    pub pacman_sync_db: BTreeMap<String, PacmanPackageInfo>,
     pub outdated_packages: Vec<String>,
     pub backend_packages: BTreeMap<String, BTreeSet<String>>,
     pub users: BTreeMap<String, ExistingUser>,
@@ -46,11 +50,6 @@ pub struct SystemSnapshot {
 }
 
 impl SystemSnapshot {
-    pub fn is_pacman_installed(&self, package_name: &str) -> bool {
-        self.pacman_installed.contains(package_name) || self.pacman_explicit.contains(package_name)
-    }
-
-
     pub fn path_exists(&self, target_path: &Path) -> bool {
         !matches!(
             self.paths.get(target_path),
@@ -134,6 +133,8 @@ pub struct DiffPlan {
     pub users: Vec<UserChange>,
     pub pacman_install: Vec<String>,
     pub pacman_remove: Vec<String>,
+    pub pacman_mark_explicit: Vec<String>,
+    pub pacman_mark_asdeps: Vec<String>,
     pub extra_install: BTreeMap<String, Vec<String>>,
     pub extra_remove: BTreeMap<String, Vec<String>>,
     pub files: Vec<FileChange>,
@@ -148,6 +149,8 @@ impl DiffPlan {
         self.users.is_empty()
             && self.pacman_install.is_empty()
             && self.pacman_remove.is_empty()
+            && self.pacman_mark_explicit.is_empty()
+            && self.pacman_mark_asdeps.is_empty()
             && self
                 .extra_install
                 .values()
@@ -286,7 +289,7 @@ pub fn compute_plan(
     };
 
     plan_users(system_config, persisted_state, system_snapshot, &mut diff_plan);
-    plan_packages(system_config, system_snapshot, &mut diff_plan);
+    pacman::plan_packages(system_config, system_snapshot, &mut diff_plan);
     plan_files(system_config, persisted_state, system_snapshot, &mut diff_plan);
     plan_services(system_config, persisted_state, system_snapshot, &mut diff_plan);
 
@@ -324,96 +327,6 @@ fn plan_users(
                     name: managed_username.clone(),
                     kind: UserChangeKind::Remove,
                 });
-            }
-        }
-    }
-}
-
-
-fn plan_packages(
-    system_config: &SystemConfig,
-    system_snapshot: &SystemSnapshot,
-    diff_plan: &mut DiffPlan,
-) {
-    // Backends with `uses_pacman_db = true` install into the pacman DB (e.g. AUR helpers), so
-    // strict mode must retain their declared packages and avoid removing the same package twice.
-    let mut declared_pacman_db_packages = BTreeSet::new();
-    for package_name in &system_config.packages.pacman {
-        declared_pacman_db_packages.insert(package_name.as_str());
-        if !system_snapshot.is_pacman_installed(package_name) {
-            diff_plan.pacman_install.push(package_name.clone());
-        }
-    }
-
-    for (backend_name, desired_package_list) in &system_config.packages.extra {
-        let backend_specification = system_config.backends.get(backend_name);
-        let backend_uses_pacman_db =
-            backend_specification.is_some_and(|backend| backend.uses_pacman_db);
-        if backend_uses_pacman_db {
-            for package_name in desired_package_list {
-                declared_pacman_db_packages.insert(package_name.as_str());
-            }
-        }
-    }
-
-    let mut extra_removed_pacman_db_packages = BTreeSet::new();
-    for (backend_name, desired_package_list) in &system_config.packages.extra {
-        let backend_specification = system_config.backends.get(backend_name);
-        let uses_pacman_db_directly = backend_specification
-            .is_some_and(|backend| backend.uses_pacman_db && backend.list_cmd.is_empty());
-        let installed_package_set = system_snapshot.backend_packages.get(backend_name);
-        let mut desired_package_set = BTreeSet::new();
-        let mut packages_to_install = Vec::new();
-        for package_name in desired_package_list {
-            desired_package_set.insert(package_name.as_str());
-            let already_installed = if uses_pacman_db_directly {
-                system_snapshot.is_pacman_installed(package_name)
-            } else {
-                installed_package_set.is_some_and(|package_set| package_set.contains(package_name))
-            };
-            if !already_installed {
-                packages_to_install.push(package_name.clone());
-            }
-        }
-        if !packages_to_install.is_empty() {
-            diff_plan
-                .extra_install
-                .insert(backend_name.clone(), packages_to_install);
-        }
-
-        if system_config.mode == ReconcileMode::Strict {
-            let Some(backend_specification) = backend_specification else {
-                continue;
-            };
-            if backend_specification.remove_cmd.is_empty() {
-                continue;
-            }
-            if let Some(installed_set) = installed_package_set {
-                let mut packages_to_remove = Vec::new();
-                for installed_package_name in installed_set {
-                    if !desired_package_set.contains(installed_package_name.as_str()) {
-                        if backend_specification.uses_pacman_db {
-                            extra_removed_pacman_db_packages
-                                .insert(installed_package_name.as_str());
-                        }
-                        packages_to_remove.push(installed_package_name.clone());
-                    }
-                }
-                if !packages_to_remove.is_empty() {
-                    diff_plan
-                        .extra_remove
-                        .insert(backend_name.clone(), packages_to_remove);
-                }
-            }
-        }
-    }
-
-    if system_config.mode == ReconcileMode::Strict {
-        for explicit_package_name in &system_snapshot.pacman_explicit {
-            if !declared_pacman_db_packages.contains(explicit_package_name.as_str())
-                && !extra_removed_pacman_db_packages.contains(explicit_package_name.as_str())
-            {
-                diff_plan.pacman_remove.push(explicit_package_name.clone());
             }
         }
     }

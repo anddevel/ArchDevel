@@ -76,6 +76,7 @@ pub fn detect_installed_kernels() -> Result<BTreeSet<String>> {
 /// provides a Linux kernel (depends on both `kmod` and `initramfs`).
 pub fn package_looks_like_kernel_in_sync_db(package_name: &str) -> bool {
     let Ok(command_output) = Command::new("pacman")
+        .env("LC_ALL", "C")
         .args(["-Si", "--", package_name])
         .output()
     else {
@@ -414,21 +415,114 @@ pub fn apply_extra_installs(
 }
 
 
-/// Phase: Strict-mode package removals (re-verifies live kernel + `base` failsafe first).
+/// Phase: Strict-mode package install-reason updates and removals
+/// (re-verifies live kernel + `base` failsafe first).
 pub fn apply_strict_package_removals(
     system_config: &SystemConfig,
     diff_plan: &DiffPlan,
 ) -> Result<()> {
-    if !diff_plan.pacman_remove.is_empty() {
+    let mut mark_asdeps: BTreeSet<String> = diff_plan.pacman_mark_asdeps.iter().cloned().collect();
+    let mut pacman_remove: Vec<String> = diff_plan.pacman_remove.clone();
+
+    // If earlier install phases added pacman-DB packages whose dependencies were not known from
+    // the sync DB during initial diff (e.g. AUR or offline packages), re-check the live local DB
+    // so any newly-required package is demoted to `--asdeps` instead of removed.
+    let installed_pacman_db_packages = !diff_plan.pacman_install.is_empty()
+        || diff_plan.extra_install.keys().any(|backend_name| {
+            system_config
+                .backends
+                .get(backend_name)
+                .is_some_and(|backend| backend.uses_pacman_db)
+        });
+    if installed_pacman_db_packages && !pacman_remove.is_empty() {
+        if let Ok(live_local_db) = crate::diff::probe::probe_pacman_local_db() {
+            let live_required =
+                crate::diff::pacman::compute_live_required_installed(system_config, &live_local_db);
+            let mut filtered_remove = Vec::with_capacity(pacman_remove.len());
+            for package_name in pacman_remove {
+                if live_required.contains(&package_name) {
+                    if live_local_db
+                        .get(&package_name)
+                        .is_some_and(|info| info.explicit)
+                    {
+                        mark_asdeps.insert(package_name);
+                    }
+                } else {
+                    filtered_remove.push(package_name);
+                }
+            }
+            pacman_remove = filtered_remove;
+        }
+    }
+
+    if !diff_plan.pacman_mark_explicit.is_empty() {
+        let mut explicit_arguments = vec![
+            "-D".to_string(),
+            "--asexplicit".to_string(),
+            "--noconfirm".to_string(),
+            "--".to_string(),
+        ];
+        explicit_arguments.extend(diff_plan.pacman_mark_explicit.iter().cloned());
+        let exit_status = Command::new("pacman")
+            .args(&explicit_arguments)
+            .status()
+            .context("failed to run `pacman -D --asexplicit`")?;
+        if !exit_status.success() {
+            bail!("pacman mark-explicit failed with status {exit_status}");
+        }
+    }
+
+    if !mark_asdeps.is_empty() {
+        let mut asdeps_arguments = vec![
+            "-D".to_string(),
+            "--asdeps".to_string(),
+            "--noconfirm".to_string(),
+            "--".to_string(),
+        ];
+        asdeps_arguments.extend(mark_asdeps.iter().cloned());
+        let exit_status = Command::new("pacman")
+            .args(&asdeps_arguments)
+            .status()
+            .context("failed to run `pacman -D --asdeps`")?;
+        if !exit_status.success() {
+            bail!("pacman mark-asdeps failed with status {exit_status}");
+        }
+    }
+
+    let mut ran_pacman_db_extra_remove = false;
+    for (backend_name, package_names) in &diff_plan.extra_remove {
+        let backend_specification = system_config
+            .backends
+            .get(backend_name)
+            .with_context(|| format!("missing backend definition `{backend_name}`"))?;
+        if !backend_specification.uses_pacman_db || backend_specification.remove_cmd.is_empty() {
+            continue;
+        }
+        run_backend_packages(
+            system_config,
+            backend_specification,
+            &backend_specification.remove_cmd,
+            package_names,
+        )?;
+        ran_pacman_db_extra_remove = true;
+    }
+
+    if ran_pacman_db_extra_remove && !pacman_remove.is_empty() {
+        if let Ok(live_local_db) = crate::diff::probe::probe_pacman_local_db() {
+            pacman_remove.retain(|package_name| live_local_db.contains_key(package_name));
+        }
+    }
+
+    if !pacman_remove.is_empty() {
         let live_installed_kernels = detect_installed_kernels()?;
-        check_strict_removal_safety(&live_installed_kernels, &diff_plan.pacman_remove, false)?;
+        check_strict_removal_safety(&live_installed_kernels, &pacman_remove, false)?;
 
         let mut remove_arguments = vec![
             "-Rns".to_string(),
             "--noconfirm".to_string(),
             "--".to_string(),
         ];
-        remove_arguments.extend(diff_plan.pacman_remove.iter().cloned());
+        remove_arguments.extend(pacman_remove.iter().cloned());
         let exit_status = Command::new("pacman")
             .args(&remove_arguments)
             .status()
@@ -443,7 +537,7 @@ pub fn apply_strict_package_removals(
             .backends
             .get(backend_name)
             .with_context(|| format!("missing backend definition `{backend_name}`"))?;
-        if backend_specification.remove_cmd.is_empty() {
+        if backend_specification.uses_pacman_db || backend_specification.remove_cmd.is_empty() {
             continue;
         }
         run_backend_packages(

@@ -4,7 +4,7 @@ Minimal vanilla Arch Linux headless/server configuration managed by `archdevel` 
 
 ## What It Provisions
 
-- **Base OS (`profiles/base.lua`):** `base`, `linux`, `linux-firmware`, `sudo`, and `networkmanager`; deploys standard `[core]`/`[extra]` `/etc/pacman.conf` and enables `NetworkManager.service` and `systemd-timesyncd.service`.
+- **Base OS (`profiles/base.lua`):** `base`, `linux`, `linux-firmware`, `grub`, `efibootmgr`, `btrfs-progs`, `dosfstools`, `sudo`, and `networkmanager`; deploys standard `[core]`/`[extra]` `/etc/pacman.conf` and enables `NetworkManager.service` and `systemd-timesyncd.service`.
 - **SSH (`profiles/ssh.lua`):** `openssh` and enables `sshd.service` with default settings (no firewall configured yet).
 - **CLI Tools (`profiles/tools.lua`):** `bash-completion`, `git`, `curl`, `vim`, `tmux`, `htop`, and `rsync`.
 - **Admin User (`init.lua`):** Creates `admin` with `/bin/bash`, home directory, groups `wheel` and `systemd-journal`, default Git config (`~/.config/git/config`), and password-prompted `wheel` sudo via `/etc/sudoers.d/10-wheel` (`0440`, validated before commit with `visudo -cf`).

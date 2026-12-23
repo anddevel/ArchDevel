@@ -4,7 +4,7 @@ Minimal vanilla Arch Linux Wayland desktop configuration powered by **Sway**, **
 
 ## What It Provisions
 
-- **Base OS (`profiles/base.lua`):** `base`, `linux`, `linux-firmware`, `sudo`, `networkmanager`, `openssh`, `git`, `vim`, `polkit`, `xdg-user-dirs`, `xdg-utils`; deploys `/etc/pacman.conf` and enables `NetworkManager.service`, `systemd-timesyncd.service`, and `sshd.service`.
+- **Base OS (`profiles/base.lua`):** `base`, `linux`, `linux-firmware`, `grub`, `efibootmgr`, `btrfs-progs`, `dosfstools`, `sudo`, `networkmanager`, `openssh`, `git`, `vim`, `polkit`, `xdg-user-dirs`, `xdg-utils`; deploys `/etc/pacman.conf` and enables `NetworkManager.service`, `systemd-timesyncd.service`, and `sshd.service`.
 - **Audio (`profiles/audio.lua`):** `pipewire`, `pipewire-pulse`, `pipewire-alsa`, `wireplumber`, enabled system-wide via `systemd.global_user_enable` (works before any user logs in).
 - **Sway Session (`profiles/sway.lua`):** `sway`, `swaybg`, `swaylock`, `swayidle`, `foot`, `wmenu`, `wl-clipboard`, `grim`, `slurp`, `mesa`, `ttf-dejavu`, and `xdg-desktop-portal*`.
 - **Display Manager (`profiles/greetd.lua`):** `greetd` + `greetd-tuigreet`, `/etc/greetd/config.toml` launching `sway`, enabled via `systemd.enable_boot_only` so applying never hijacks your active session.

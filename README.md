@@ -89,6 +89,9 @@ sudo ./install.sh examples/cachyos-minimal
 ## CLI Usage
 
 ```bash
+# Generate a starter Lua config from the current system (explicit packages + human users)
+archdevel init my-config
+
 # Validate Lua config and inspect resolved summary
 archdevel validate examples/cachyos-minimal
 

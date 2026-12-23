@@ -2,6 +2,7 @@ mod apply;
 mod cli;
 mod config;
 mod diff;
+mod init;
 mod state;
 
 use anyhow::Result;
@@ -10,7 +11,7 @@ use clap::Parser;
 use crate::cli::{Cli, Command, CommonArgs};
 use crate::config::lua::load_config;
 use crate::config::SystemConfig;
-use crate::diff::render::render_plan;
+use crate::diff::render::display_plan;
 use crate::diff::{compute_plan, SystemSnapshot};
 use crate::state::State;
 
@@ -84,16 +85,34 @@ fn main() -> Result<()> {
     let parsed_cli = Cli::parse();
 
     match parsed_cli.command {
+        Command::Init {
+            output,
+            leaf_only,
+            with_systemd,
+            force,
+        } => {
+            let init_options = init::InitOptions {
+                output_directory: output,
+                leaf_only,
+                with_systemd,
+                force,
+            };
+            init::run_init(&init_options)?;
+        }
         Command::Validate(common_arguments) => {
             let system_config = load_config_with_overrides(&common_arguments)?;
             print_validation_summary(&system_config);
         }
-        Command::Diff(common_arguments) => {
+        Command::Diff {
+            common: common_arguments,
+            no_pager,
+            color,
+        } => {
             let (system_config, persisted_state) =
                 load_config_and_state_with_overrides(&common_arguments)?;
             let system_snapshot = SystemSnapshot::probe(&system_config, &persisted_state)?;
             let diff_plan = compute_plan(&system_config, &persisted_state, &system_snapshot);
-            print!("{}", render_plan(&diff_plan));
+            display_plan(&diff_plan, color.into(), !no_pager)?;
         }
         Command::Apply {
             common: common_arguments,
@@ -102,6 +121,8 @@ fn main() -> Result<()> {
             btrfs_transactional,
             btrfs_snapshot_dir,
             btrfs_no_switch,
+            no_pager,
+            color,
         } => {
             let (system_config, persisted_state) =
                 load_config_and_state_with_overrides(&common_arguments)?;
@@ -111,6 +132,8 @@ fn main() -> Result<()> {
                 btrfs_transactional,
                 btrfs_snapshot_dir,
                 btrfs_no_switch,
+                no_pager,
+                color_mode: color.into(),
             };
             apply::run_apply(
                 &system_config,
