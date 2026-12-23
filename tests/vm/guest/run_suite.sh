@@ -223,7 +223,7 @@ test_global_files_mode_drift_and_idempotency() {
     "${ARCHDEVEL}" apply "${FIXTURES}/01_files" --skip --state "${state}"
     assert_eq "$(wc -l < "${hooks_log}" | tr -d ' ')" "0" "idempotent apply must not run hooks"
 
-    # v0.1.1 mode-only drift detection and remediation.
+    # Mode-only drift detection and remediation.
     chmod 0644 /etc/archdevel-test/inline.conf
     diff_out="$("${ARCHDEVEL}" diff "${FIXTURES}/01_files" --state "${state}")"
     assert_contains "${diff_out}" "0644" "mode drift diff shows old mode"
@@ -253,13 +253,13 @@ test_interactive_conflicts_and_symlink_safety() {
     assert_eq "$(cat /etc/archdevel-test/conflict.conf)" "custom-on-disk" "abort preserves existing file"
     assert_file_missing "${state}"
 
-    # Conflict [s]kip (must not add newly skipped file to managed_files in v0.1.1)
+    # Conflict [s]kip (must not add newly skipped file to managed_files)
     printf 's\n' | "${ARCHDEVEL}" apply "${FIXTURES}/02_conflicts" --skip --state "${state}" >/dev/null
     assert_eq "$(cat /etc/archdevel-test/conflict.conf)" "custom-on-disk" "skip preserves existing file"
     assert_file_missing "${hooks_log}"
     assert_not_contains "$(cat "${state}")" "/etc/archdevel-test/conflict.conf" "skip-safe state excludes skipped file"
 
-    # Conflict [b]ackup (v0.1.1 preserves extension: conflict.conf.bak)
+    # Conflict [b]ackup (preserves extension: conflict.conf.bak)
     printf 'b\n' | "${ARCHDEVEL}" apply "${FIXTURES}/02_conflicts" --skip --state "${state}" >/dev/null
     assert_eq "$(cat /etc/archdevel-test/conflict.conf)" "declared-v1" "backup writes declared content"
     assert_file_exists /etc/archdevel-test/conflict.conf.bak
@@ -274,7 +274,7 @@ test_interactive_conflicts_and_symlink_safety() {
     assert_contains "${out}" "-drift-again" "diff redisplays removed line"
     assert_eq "$(cat /etc/archdevel-test/conflict.conf)" "declared-v1" "overwrite replaces content"
 
-    # v0.1.1 symlink-to-file overwrite safety (must not clobber symlink target)
+    # Symlink-to-file overwrite safety (must not clobber symlink target)
     local real_target="/var/tmp/adtest-real-target.txt"
     local sym_path="/etc/archdevel-test/sym-target-test.conf"
     rm -f "${real_target}" "${sym_path}"
@@ -302,7 +302,7 @@ test_users_and_nested_dotfiles() {
     assert_contains "$(id -nG adtest1)" "wheel" "adtest1 in wheel"
     assert_eq "$(getent passwd adtest1 | cut -d: -f7)" "/bin/bash" "adtest1 v1 shell"
 
-    # v0.1.1 nested ancestor chown check
+    # Nested ancestor chown check
     assert_file_exists /home/adtest1/.config/adtest/sub/app.conf
     assert_owner /home/adtest1/.config adtest1:adtest1
     assert_owner /home/adtest1/.config/adtest adtest1:adtest1

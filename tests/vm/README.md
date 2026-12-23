@@ -89,7 +89,7 @@ archdevel apply /opt/archdevel-test/configs/simple
 
 | # | Test | What it verifies |
 |---|------|------------------|
-| 01 | `01_bundled_configs_validate_and_diff` | Read-only `validate` and `diff` on `configs/simple` and `examples/cachyos-minimal` |
+| 01 | `01_bundled_configs_validate_and_diff` | Read-only `validate` and `diff` on `configs/simple`, `configs/sway-minimal`, and `examples/cachyos-minimal` |
 | 02 | `02_non_root_refusal` | Non-root `validate` succeeds; non-root `apply` fails cleanly |
 | 03 | `03_global_files_mode_drift_and_idempotency` | `archdevel.merge` file override, `source`/`content`/`symlink`, modes, `on_change` + `post_apply`, idempotency, mode-only drift remediation, default state path |
 | 04 | `04_interactive_conflicts_and_symlink_safety` | `[y/N]` abort, `[s]kip` (including skip-safe state tracking), `[b]ackup` (`.conf.bak`), `[d]iff` + `[o]verwrite`, symlink-to-file overwrite safety |

@@ -3,6 +3,8 @@ name = "archdevel"
 version = "0.1.0"
 edition = "2021"
 description = "Declarative Arch Linux / CachyOS configuration engine powered by embedded Lua 5.4"
+license = "MIT"
+repository = "https://github.com/anddevel/ArchDevel"
 
 [dependencies]
 mlua = { version = "0.10", features = ["lua54", "vendored", "serialize"] }

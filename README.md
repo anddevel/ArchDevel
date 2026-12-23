@@ -1,10 +1,63 @@
 # archdevel
 
-A Rust + embedded **Lua 5.4** declarative configuration engine for custom Arch Linux / CachyOS spins. Manage packages (`pacman`, `paru`, and pluggable backends like `flatpak`), users, `/etc` and `$HOME` configuration files, `systemd` units, and hooks from composable Lua modules.
+A single-binary declarative configuration engine for Arch Linux / CachyOS powered by Rust and embedded **Lua 5.4**. Manage packages (`pacman`, `paru`, and pluggable backends like `flatpak`), users, `/etc` and `$HOME` configuration files, `systemd` units, and hooks from composable Lua modules.
 
-## Quickstart (Fresh CachyOS Install)
+> **Status:** `v0.1.0` is an early release. Run `archdevel diff` first and test major changes in a disposable VM (`./tests/vm/run.sh`) before applying to a daily driver.
 
-Install the prebuilt binary as root:
+## Key Features & Safety
+
+- **Embedded Lua 5.4 DSL:** Compose modular profiles with `archdevel.merge(...)`, deploy directory trees recursively with `archdevel.dir_files(...)`, generate config files dynamically in Lua, and detect hardware conditionally via `/proc` and `/sys`.
+- **Packages & Pluggable Backends:** Manages `pacman`, AUR via `paru` (automatically drops privileges to the first declared user), and arbitrary custom backends (`list_cmd`, `install_cmd`, `remove_cmd`).
+- **Safe File Management:** Binary-safe deployment with unified diffs, interactive conflict prompts (`[o]verwrite`, `[b]ackup`, `[s]kip`, `[d]iff`), symlink safety, atomic same-directory staging, pre-commit `validate_cmd` checks, and `on_change` / `post_apply` hooks.
+- **Live-System Failsafes:**
+  - `strict` mode refuses to remove `base`, the last remaining kernel, `root`, or the active `SUDO_USER`.
+  - Pacman installs stage archives with `pacman -Sw` before installing and support `--offline` cache reinstall from `/var/cache/pacman/pkg/`.
+  - Detects and warns about partial upgrades when `pacman -Qu` reports outdated packages.
+  - Exclusive lockfile and incremental state persistence (`/var/lib/archdevel/state.json`) keep interrupted runs accurate.
+  - Opt-in `--btrfs-transactional` mode applies inside a writable Btrfs snapshot via `systemd-nspawn` and discards it on failure.
+- **Systemd Unit Management:** Supports immediate (`enable`/`disable`), boot-only (`enable_boot_only`/`disable_boot_only`, ideal for display managers), global user (`global_user_enable`/`global_user_disable`), and bus-less per-user units (`systemctl --user --root=/`).
+
+## Quick Example (`init.lua`)
+
+```lua
+return archdevel.merge(
+  require("profiles.base"),
+  {
+    mode = "additive",
+    users = {
+      {
+        name = "admin",
+        groups = { "wheel" },
+        shell = "/bin/bash",
+        create_home = true,
+        files = archdevel.dir_files("files/home", ".", { mode = "0644" }),
+      },
+    },
+    packages = {
+      pacman = { "git", "curl", "vim" },
+      aur = { "yay" },
+    },
+    files = {
+      ["/etc/sudoers.d/10-wheel"] = {
+        source = "files/etc/sudoers.d/10-wheel",
+        mode = "0440",
+        validate_cmd = "visudo -cf {path}",
+      },
+    },
+    systemd = {
+      enable = { "NetworkManager.service" },
+      enable_boot_only = { "greetd.service" },
+      global_user_enable = { "pipewire.service", "wireplumber.service" },
+    },
+  }
+)
+```
+
+See [configs/simple/](configs/simple/), [configs/sway-minimal/](configs/sway-minimal/), and [examples/cachyos-minimal/](examples/cachyos-minimal/) for complete working configs.
+
+## Quickstart
+
+Install the prebuilt binary as root (verifies the release `.sha256` checksum automatically before installing):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/anddevel/ArchDevel/main/install.sh | sudo bash
@@ -13,6 +66,7 @@ curl -fsSL https://raw.githubusercontent.com/anddevel/ArchDevel/main/install.sh 
 Optional environment variables for `install.sh`:
 - `ARCHDEVEL_REPO` — GitHub `owner/repo` (default: `anddevel/ArchDevel`)
 - `ARCHDEVEL_VERSION` — release tag or `latest` (default: `latest`)
+- `ARCHDEVEL_TARGET` — release asset target (default: `archlinux-x86_64`)
 
 You can also pass a config path directly when running locally:
 
@@ -29,30 +83,36 @@ archdevel validate examples/cachyos-minimal
 # Preview changes against the live system (read-only)
 archdevel diff examples/cachyos-minimal
 
-# Apply changes (prompts [y/N] after printing the diff)
+# Apply changes (prompts [y/N] after printing the diff and hooks)
 sudo archdevel apply examples/cachyos-minimal
 
 # Override reconciliation mode or skip top-level confirmation
 sudo archdevel apply examples/cachyos-minimal --mode strict --skip
+
+# Reinstall cached packages without network access
+sudo archdevel apply examples/cachyos-minimal --offline
+
+# Apply inside an isolated Btrfs snapshot (requires Btrfs root + systemd-nspawn)
+sudo archdevel apply examples/cachyos-minimal --btrfs-transactional
 ```
 
 ## Building from Source
 
 ```bash
-cargo build --release
-cargo test
+cargo build --release --locked
+cargo test --locked
 ```
 
 ## Local VM Testing
 
-Run the end-to-end test suite inside a disposable Arch Linux QEMU/KVM VM (or against an existing VM via `--ssh`):
+Run the 16-scenario end-to-end test suite inside a disposable Arch Linux QEMU/KVM VM (or against an existing VM via `--ssh`):
 
 ```bash
 ./tests/vm/vm.sh check
 ./tests/vm/run.sh
 ```
 
-See [tests/vm/README.md](tests/vm/README.md) for prerequisites, flags (`--offline`, `--filter`, `--keep-on-fail`, `--ssh`), and interactive VM commands.
+See [tests/vm/README.md](tests/vm/README.md) for prerequisites, flags (`--offline`, `--filter`, `--keep-on-fail`, `--ssh`), and interactive GUI/headless VM commands.
 
 ## Repository Layout
 
@@ -61,5 +121,10 @@ See [tests/vm/README.md](tests/vm/README.md) for prerequisites, flags (`--offlin
 - `configs/sway-minimal/` — Minimal vanilla Arch Linux Sway + greetd graphical session configuration
 - `examples/cachyos-minimal/` — Example modular CachyOS spin using `archdevel.merge`
 - `tests/vm/` — Local QEMU/KVM VM lifecycle helper, Lua fixtures, and E2E test suite
-- `install.sh` — Prebuilt binary bootstrap script for fresh CachyOS installs
+- `install.sh` — Prebuilt binary bootstrap script with SHA-256 verification
 - `DESIGN.md` — Architecture and DSL specification
+- `LICENSE` — MIT License
+
+## License
+
+Licensed under the [MIT License](LICENSE).

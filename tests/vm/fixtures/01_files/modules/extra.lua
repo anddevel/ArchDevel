@@ -2,7 +2,7 @@ return {
   files = {
     ["/etc/archdevel-test/inline.conf"] = {
       -- Intentionally set a source here that init.lua overrides with content
-      -- to exercise v0.1.1 archdevel.merge file override behavior.
+      -- to exercise archdevel.merge file override behavior.
       source = "files/from_source.txt",
       mode = "0600",
     },

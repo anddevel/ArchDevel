@@ -68,10 +68,10 @@ An entrypoint `init.lua` returns a table matching:
 - `users`: ordered array of `{ name, groups, shell, create_home, files, systemd }`
 - `packages`: `{ pacman = {...}, aur = {...}, extra = { [backend_name] = {...} } }`
 - `backends`: map of custom backends `{ list_cmd = {...}, install_cmd = {...}, remove_cmd = {...}, as_user = bool }` (commands substitute `{pkg}`)
-- `files`: map of absolute path -> `{ source | content | symlink, mode, on_change }`
+- `files`: map of absolute path -> `{ source | content | symlink, mode, validate_cmd, on_change }`
 - `systemd`: `{ enable = {...}, enable_boot_only = {...}, disable = {...}, disable_boot_only = {...}, global_user_enable = {...}, global_user_disable = {...} }`
   - `enable` / `disable` apply with `--now` (except inside `--btrfs-transactional`).
-  - `enable_boot_only` / `disable_boot_only` omit `--now` (ideal for display managers like `greetd.service` and bus-less per-user units via `runuser -u <user> -- systemctl --user`).
+  - `enable_boot_only` / `disable_boot_only` omit `--now` (ideal for display managers like `greetd.service` and bus-less per-user units via `runuser -u <user> -- systemctl --user --root=/`).
   - `global_user_enable` / `global_user_disable` (top-level only) run `systemctl --global enable|disable` (ideal for `pipewire`, `wireplumber`, etc.).
 - `hooks`: `{ post_apply = {...} }`
 
