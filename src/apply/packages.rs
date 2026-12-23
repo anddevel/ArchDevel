@@ -14,6 +14,8 @@ const PACMAN_CACHE_DIRECTORY: &str = "/var/cache/pacman/pkg";
 const KERNEL_MODULES_DIRECTORY: &str = "/usr/lib/modules";
 const BASE_META_PACKAGE_NAME: &str = "base";
 const VALID_PACKAGE_EXTENSIONS: &[&str] = &["zst", "xz", "gz", "bz2", "lz4", "lzo", "Z"];
+const SINGLE_PACKAGE_PLACEHOLDER: &str = "{pkg}";
+const BATCH_PACKAGES_PLACEHOLDER: &str = "{pkgs}";
 
 
 /// Intelligently detect installed kernel packages by inspecting `/usr/lib/modules/*/vmlinuz`
@@ -390,38 +392,22 @@ pub fn apply_pacman_installs(diff_plan: &DiffPlan, offline_mode: bool) -> Result
 }
 
 
-/// Phase: Install AUR packages (as first declared user) and custom backend packages.
-pub fn apply_aur_and_extra_installs(
+/// Phase: Install custom backend packages (including Lua-defined AUR helpers).
+pub fn apply_extra_installs(
     system_config: &SystemConfig,
     diff_plan: &DiffPlan,
 ) -> Result<()> {
-    if !diff_plan.aur_install.is_empty() {
-        let aur_build_username = system_config
-            .aur_user()
-            .context("cannot install AUR packages without a declared user")?;
-        let mut paru_arguments = vec![
-            "-S".to_string(),
-            "--needed".to_string(),
-            "--noconfirm".to_string(),
-            "--".to_string(),
-        ];
-        paru_arguments.extend(diff_plan.aur_install.iter().cloned());
-        run_as_user_status(aur_build_username, "paru", &paru_arguments)?;
-    }
-
     for (backend_name, package_names) in &diff_plan.extra_install {
         let backend_specification = system_config
             .backends
             .get(backend_name)
             .with_context(|| format!("missing backend definition `{backend_name}`"))?;
-        for package_name in package_names {
-            run_backend_cmd(
-                system_config,
-                backend_specification,
-                &backend_specification.install_cmd,
-                package_name,
-            )?;
-        }
+        run_backend_packages(
+            system_config,
+            backend_specification,
+            &backend_specification.install_cmd,
+            package_names,
+        )?;
     }
 
     Ok(())
@@ -460,50 +446,82 @@ pub fn apply_strict_package_removals(
         if backend_specification.remove_cmd.is_empty() {
             continue;
         }
-        for package_name in package_names {
-            run_backend_cmd(
-                system_config,
-                backend_specification,
-                &backend_specification.remove_cmd,
-                package_name,
-            )?;
-        }
+        run_backend_packages(
+            system_config,
+            backend_specification,
+            &backend_specification.remove_cmd,
+            package_names,
+        )?;
     }
 
     Ok(())
 }
 
 
-fn run_backend_cmd(
+fn expand_backend_commands(
+    command_template: &[String],
+    package_names: &[String],
+) -> Vec<Vec<String>> {
+    if package_names.is_empty() {
+        return Vec::new();
+    }
+
+    let uses_batch_placeholder = command_template
+        .iter()
+        .any(|argument_part| argument_part == BATCH_PACKAGES_PLACEHOLDER);
+    if uses_batch_placeholder {
+        let mut expanded_command = Vec::new();
+        for argument_part in command_template {
+            if argument_part == BATCH_PACKAGES_PLACEHOLDER {
+                expanded_command.extend(package_names.iter().cloned());
+            } else {
+                expanded_command.push(argument_part.clone());
+            }
+        }
+        return vec![expanded_command];
+    }
+
+    let mut expanded_commands = Vec::new();
+    for package_name in package_names {
+        let rendered_command: Vec<String> = command_template
+            .iter()
+            .map(|argument_part| argument_part.replace(SINGLE_PACKAGE_PLACEHOLDER, package_name))
+            .collect();
+        expanded_commands.push(rendered_command);
+    }
+    expanded_commands
+}
+
+
+fn run_backend_packages(
     system_config: &SystemConfig,
     backend_specification: &BackendSpec,
     command_template: &[String],
-    package_name: &str,
+    package_names: &[String],
 ) -> Result<()> {
-    let rendered_command: Vec<String> = command_template
-        .iter()
-        .map(|argument_part| argument_part.replace("{pkg}", package_name))
-        .collect();
-    let program_name = rendered_command
-        .first()
-        .context("backend command template is empty")?;
-    let program_arguments = &rendered_command[1..];
+    let expanded_commands = expand_backend_commands(command_template, package_names);
+    for rendered_command in expanded_commands {
+        let program_name = rendered_command
+            .first()
+            .context("backend command template is empty")?;
+        let program_arguments = &rendered_command[1..];
 
-    if backend_specification.as_user {
-        let target_username = system_config
-            .aur_user()
-            .context("backend sets as_user = true but no user is declared")?;
-        run_as_user_status(target_username, program_name, program_arguments)
-    } else {
-        let exit_status = Command::new(program_name)
-            .args(program_arguments)
-            .status()
-            .with_context(|| format!("failed to run backend command `{program_name}`"))?;
-        if !exit_status.success() {
-            bail!("backend command `{program_name}` failed with status {exit_status}");
+        if backend_specification.as_user {
+            let target_username = system_config
+                .primary_user()
+                .context("backend sets as_user = true but no user is declared")?;
+            run_as_user_status(target_username, program_name, program_arguments)?;
+        } else {
+            let exit_status = Command::new(program_name)
+                .args(program_arguments)
+                .status()
+                .with_context(|| format!("failed to run backend command `{program_name}`"))?;
+            if !exit_status.success() {
+                bail!("backend command `{program_name}` failed with status {exit_status}");
+            }
         }
-        Ok(())
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -537,6 +555,51 @@ mod tests {
         // Removing ALL kernels WITH replacement planned is allowed.
         check_strict_removal_safety(&installed_kernels, &both_kernels, true)
             .expect("replacing kernel should be allowed");
+    }
+
+
+    #[test]
+    fn expands_backend_commands_for_single_and_batch_placeholders() {
+        let package_names = vec!["alpha".to_string(), "beta".to_string()];
+
+        let batch_template = vec![
+            "helper".to_string(),
+            "-S".to_string(),
+            "--".to_string(),
+            "{pkgs}".to_string(),
+        ];
+        assert_eq!(
+            expand_backend_commands(&batch_template, &package_names),
+            vec![vec![
+                "helper".to_string(),
+                "-S".to_string(),
+                "--".to_string(),
+                "alpha".to_string(),
+                "beta".to_string(),
+            ]]
+        );
+
+        let single_template = vec![
+            "flatpak".to_string(),
+            "install".to_string(),
+            "--app={pkg}".to_string(),
+        ];
+        assert_eq!(
+            expand_backend_commands(&single_template, &package_names),
+            vec![
+                vec![
+                    "flatpak".to_string(),
+                    "install".to_string(),
+                    "--app=alpha".to_string(),
+                ],
+                vec![
+                    "flatpak".to_string(),
+                    "install".to_string(),
+                    "--app=beta".to_string(),
+                ],
+            ]
+        );
+        assert!(expand_backend_commands(&batch_template, &[]).is_empty());
     }
 
 

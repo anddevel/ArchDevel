@@ -1,12 +1,18 @@
 local base = require("profiles.base")
 local dev = require("profiles.dev")
+local aur = require("modules.aur")
 
-return archdevel.merge(base, dev, {
+return archdevel.merge(base, dev, aur({
+  helper = "paru",
+  packages = {
+    -- "paru-bin",
+  },
+}), {
   -- Toggle between "additive" (safe default) and "strict" (full-system pruning).
   -- Can also be overridden on the CLI via `--mode strict`.
   mode = "additive",
 
-  -- Users are reconciled in order; the FIRST declared user is used to run `paru`.
+  -- Users are reconciled in order; the FIRST declared user runs `as_user = true` backends.
   users = {
     {
       name = "anddevel",
@@ -43,9 +49,6 @@ return archdevel.merge(base, dev, {
   },
 
   packages = {
-    aur = {
-      -- "paru-bin",
-    },
     extra = {
       flatpak = {
         -- "org.mozilla.firefox",

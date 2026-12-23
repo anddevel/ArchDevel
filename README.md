@@ -1,13 +1,13 @@
 # archdevel
 
-A single-binary declarative configuration engine for Arch Linux / CachyOS powered by Rust and embedded **Lua 5.4**. Manage packages (`pacman`, `paru`, and pluggable backends like `flatpak`), users, `/etc` and `$HOME` configuration files, `systemd` units, and hooks from composable Lua modules.
+A single-binary declarative configuration engine for Arch Linux / CachyOS powered by Rust and embedded **Lua 5.4**. Manage packages (`pacman` and pluggable Lua-defined backends such as AUR helpers or `flatpak`), users, `/etc` and `$HOME` configuration files, `systemd` units, and hooks from composable Lua modules.
 
 > **Status:** `v0.1.0` is an early release. Run `archdevel diff` first and test major changes in a disposable VM (`./tests/vm/run.sh`) before applying to a daily driver.
 
 ## Key Features & Safety
 
 - **Embedded Lua 5.4 DSL:** Compose modular profiles with `archdevel.merge(...)`, deploy directory trees recursively with `archdevel.dir_files(...)`, generate config files dynamically in Lua, and detect hardware conditionally via `/proc` and `/sys`.
-- **Packages & Pluggable Backends:** Manages `pacman`, AUR via `paru` (automatically drops privileges to the first declared user), and arbitrary custom backends (`list_cmd`, `install_cmd`, `remove_cmd`).
+- **Packages & Pluggable Backends:** Native `pacman` plus fully generic Lua-defined backends (`list_cmd`, `install_cmd`, `remove_cmd`, `as_user`, `uses_pacman_db`, `{pkg}`/`{pkgs}` batching). AUR helpers (`paru`, `yay`, `pikaur`, etc.) are configured in Lua — no AUR code is hardcoded in Rust, so users who don't want AUR don't need it.
 - **Safe File Management:** Binary-safe deployment with unified diffs, interactive conflict prompts (`[o]verwrite`, `[b]ackup`, `[s]kip`, `[d]iff`), symlink safety, atomic same-directory staging, pre-commit `validate_cmd` checks, and `on_change` / `post_apply` hooks.
 - **Live-System Failsafes:**
   - `strict` mode refuses to remove `base`, the last remaining kernel, `root`, or the active `SUDO_USER`.
@@ -33,9 +33,21 @@ return archdevel.merge(
         files = archdevel.dir_files("files/home", ".", { mode = "0644" }),
       },
     },
+    backends = {
+      -- Optional: configure any AUR helper (paru, yay, pikaur, etc.) in Lua.
+      aur = {
+        install_cmd = { "paru", "-S", "--needed", "--noconfirm", "--", "{pkgs}" },
+        as_user = true,
+        uses_pacman_db = true,
+      },
+    },
     packages = {
       pacman = { "git", "curl", "vim" },
-      aur = { "yay" },
+      extra = {
+        aur = {
+          -- "yay-bin",
+        },
+      },
     },
     files = {
       ["/etc/sudoers.d/10-wheel"] = {

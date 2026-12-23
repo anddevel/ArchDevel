@@ -58,14 +58,13 @@ fn print_validation_summary(system_config: &SystemConfig) {
     println!("  mode:            {}", system_config.mode);
     println!("  users:           {}", system_config.users.len());
     println!(
-        "  aur build user:  {}",
-        system_config.aur_user().unwrap_or("<none>")
+        "  primary user:    {}",
+        system_config.primary_user().unwrap_or("<none>")
     );
     println!(
         "  pacman packages: {}",
         system_config.packages.pacman.len()
     );
-    println!("  aur packages:    {}", system_config.packages.aur.len());
     println!("  extra packages:  {extra_package_count}");
     println!("  backends:        {}", system_config.backends.len());
     println!("  global files:    {}", system_config.files.len());

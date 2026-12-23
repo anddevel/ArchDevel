@@ -76,13 +76,6 @@ pub fn render_plan(diff_plan: &DiffPlan) -> String {
         }
     }
 
-    if !diff_plan.aur_install.is_empty() {
-        let _ = writeln!(rendered_output, "\n[packages:aur]");
-        for package_name in &diff_plan.aur_install {
-            let _ = writeln!(rendered_output, "  + {package_name}");
-        }
-    }
-
     let backend_names: BTreeSet<&str> = diff_plan
         .extra_install
         .keys()

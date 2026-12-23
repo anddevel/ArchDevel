@@ -14,7 +14,16 @@ return {
       create_home = true,
     },
   },
+  backends = {
+    aur = {
+      install_cmd = { "paru", "-S", "--needed", "--noconfirm", "--", "{pkgs}" },
+      as_user = true,
+      uses_pacman_db = true,
+    },
+  },
   packages = {
-    aur = { "adtest-aur-pkg" },
+    extra = {
+      aur = { "adtest-aur-pkg", "adtest-aur-pkg-two" },
+    },
   },
 }

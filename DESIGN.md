@@ -6,8 +6,8 @@
 
 - `archdevel apply` **runs as `root`**.
 - System-level operations (`/etc` files, `/etc/pacman.conf`, `useradd`/`usermod`/`userdel`, `pacman`, system `systemctl`) execute directly as `root`.
-- Per-user operations (`paru`, `$HOME` dotfiles, `systemctl --user`, and backends with `as_user = true`) drop privileges via `runuser -u <user> -- ...`.
-- **AUR build user:** `paru` refuses to run as `root`, so it automatically executes as the **first declared user** in `users`.
+- Per-user operations (`$HOME` dotfiles, `systemctl --user`, and backends with `as_user = true` such as Lua-configured AUR helpers) drop privileges via `runuser -u <user> -- ...`.
+- **Primary user:** Backends setting `as_user = true` execute as the **first declared user** in `users`. AUR support is defined in Lua (not hardcoded in Rust), so users who do not want an AUR helper do not need one.
 
 ## 2. Reconciliation Modes
 
@@ -66,8 +66,10 @@ An entrypoint `init.lua` returns a table matching:
 
 - `mode`: `"additive" | "strict"`
 - `users`: ordered array of `{ name, groups, shell, create_home, files, systemd }`
-- `packages`: `{ pacman = {...}, aur = {...}, extra = { [backend_name] = {...} } }`
-- `backends`: map of custom backends `{ list_cmd = {...}, install_cmd = {...}, remove_cmd = {...}, as_user = bool }` (commands substitute `{pkg}`)
+- `packages`: `{ pacman = {...}, extra = { [backend_name] = {...} } }`
+- `backends`: map of custom backends `{ list_cmd = {...}, install_cmd = {...}, remove_cmd = {...}, as_user = bool, uses_pacman_db = bool }`
+  - Commands support either `{pkg}` (one invocation per package) or standalone `{pkgs}` (single batched invocation). They cannot be mixed in the same command template.
+  - Setting `uses_pacman_db = true` tells `diff` to coordinate with the `pacman` DB (so strict mode keeps declared packages and uses `pacman -Qq` when `list_cmd` is omitted) — ideal for Lua-defined AUR backends using `paru`, `yay`, `pikaur`, etc.
 - `files`: map of absolute path -> `{ source | content | symlink, mode, validate_cmd, on_change }`
 - `systemd`: `{ enable = {...}, enable_boot_only = {...}, disable = {...}, disable_boot_only = {...}, global_user_enable = {...}, global_user_disable = {...} }`
   - `enable` / `disable` apply with `--now` (except inside `--btrfs-transactional`).

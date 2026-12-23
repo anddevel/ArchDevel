@@ -120,7 +120,7 @@ fn probe_backends(
         let program_arguments = &backend_specification.list_cmd[1..];
 
         let command_result = if backend_specification.as_user {
-            match system_config.aur_user() {
+            match system_config.primary_user() {
                 Some(target_username) => {
                     run_as_user_output(target_username, program_name, program_arguments)
                 }
@@ -173,7 +173,7 @@ fn probe_backends(
             {
                 eprintln!(
                     "warning: backend `{backend_name}` requires running as `{}` (re-run diff with sudo for exact results)",
-                    system_config.aur_user().unwrap_or("<user>")
+                    system_config.primary_user().unwrap_or("<user>")
                 );
             }
             Err(command_error) => return Err(command_error),

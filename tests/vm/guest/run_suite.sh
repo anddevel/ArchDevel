@@ -455,7 +455,7 @@ EOF
     chmod 0755 "${paru_stub}"
 
     "${ARCHDEVEL}" apply "${FIXTURES}/06_aur" --skip --state "${state}"
-    assert_contains "$(cat "${paru_log}")" "adtest1 -S --needed --noconfirm -- adtest-aur-pkg" "paru invoked as first user"
+    assert_contains "$(cat "${paru_log}")" "adtest1 -S --needed --noconfirm -- adtest-aur-pkg adtest-aur-pkg-two" "paru batched and invoked as first user"
     assert_contains "$(cat "${paru_log}")" "HOME=/home/adtest1 XDG_RUNTIME_DIR=" "runuser sanitized target user env"
 }
 

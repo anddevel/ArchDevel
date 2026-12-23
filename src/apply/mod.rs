@@ -23,7 +23,6 @@ use crate::state::State;
 
 const DEFAULT_HOME_ROOT: &str = "/home";
 const PACMAN_BACKEND_KEY: &str = "pacman";
-const AUR_BACKEND_KEY: &str = "aur";
 const SYSTEM_SERVICE_PREFIX: &str = "system:";
 const GLOBAL_USER_SERVICE_PREFIX: &str = "global-user:";
 const USER_SERVICE_PREFIX: &str = "user:";
@@ -126,7 +125,7 @@ pub fn run_apply(
         packages::apply_pacman_installs(&diff_plan, apply_options.offline)?;
     record_pacman_packages(system_config, &mut working_state, state_file_path)?;
 
-    // 3. Users (create/update before AUR/extra user-scoped installs and dotfiles).
+    // 3. Users (create/update before user-scoped backend installs and dotfiles).
     apply_user_creates_and_updates(
         system_config,
         &diff_plan,
@@ -134,9 +133,9 @@ pub fn run_apply(
         state_file_path,
     )?;
 
-    // 4. AUR (paru as first declared user) and extra custom backend installs.
-    packages::apply_aur_and_extra_installs(system_config, &diff_plan)?;
-    record_aur_and_extra_packages(system_config, &mut working_state, state_file_path)?;
+    // 4. Extra custom backend installs (including Lua-defined AUR helpers).
+    packages::apply_extra_installs(system_config, &diff_plan)?;
+    record_extra_packages(system_config, &mut working_state, state_file_path)?;
 
     // 5. User files ($HOME dotfiles) + user on_change hooks.
     apply_user_files(
@@ -272,26 +271,11 @@ fn apply_user_creates_and_updates(
 }
 
 
-fn record_aur_and_extra_packages(
+fn record_extra_packages(
     system_config: &SystemConfig,
     working_state: &mut State,
     state_file_path: &Path,
 ) -> Result<()> {
-    if !system_config.packages.aur.is_empty() {
-        let mut managed_aur_packages: BTreeSet<String> = working_state
-            .managed_packages
-            .get(AUR_BACKEND_KEY)
-            .cloned()
-            .unwrap_or_default()
-            .into_iter()
-            .collect();
-        managed_aur_packages.extend(system_config.packages.aur.iter().cloned());
-        working_state.managed_packages.insert(
-            AUR_BACKEND_KEY.to_string(),
-            managed_aur_packages.into_iter().collect(),
-        );
-    }
-
     for (backend_name, declared_packages) in &system_config.packages.extra {
         let mut managed_backend_packages: BTreeSet<String> = working_state
             .managed_packages
@@ -483,12 +467,6 @@ fn apply_strict_removals(
             PACMAN_BACKEND_KEY.to_string(),
             system_config.packages.pacman.clone(),
         );
-        if !system_config.packages.aur.is_empty() {
-            working_state.managed_packages.insert(
-                AUR_BACKEND_KEY.to_string(),
-                system_config.packages.aur.clone(),
-            );
-        }
         for (backend_name, declared_packages) in &system_config.packages.extra {
             working_state
                 .managed_packages

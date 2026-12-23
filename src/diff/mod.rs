@@ -134,7 +134,6 @@ pub struct DiffPlan {
     pub users: Vec<UserChange>,
     pub pacman_install: Vec<String>,
     pub pacman_remove: Vec<String>,
-    pub aur_install: Vec<String>,
     pub extra_install: BTreeMap<String, Vec<String>>,
     pub extra_remove: BTreeMap<String, Vec<String>>,
     pub files: Vec<FileChange>,
@@ -149,7 +148,6 @@ impl DiffPlan {
         self.users.is_empty()
             && self.pacman_install.is_empty()
             && self.pacman_remove.is_empty()
-            && self.aur_install.is_empty()
             && self
                 .extra_install
                 .values()
@@ -337,37 +335,42 @@ fn plan_packages(
     system_snapshot: &SystemSnapshot,
     diff_plan: &mut DiffPlan,
 ) {
-    // paru installs AUR packages into the pacman DB, so strict mode must retain both.
-    let mut desired_pacman_and_aur_packages = BTreeSet::new();
+    // Backends with `uses_pacman_db = true` install into the pacman DB (e.g. AUR helpers), so
+    // strict mode must retain their declared packages and avoid removing the same package twice.
+    let mut declared_pacman_db_packages = BTreeSet::new();
     for package_name in &system_config.packages.pacman {
-        desired_pacman_and_aur_packages.insert(package_name.as_str());
+        declared_pacman_db_packages.insert(package_name.as_str());
         if !system_snapshot.is_pacman_installed(package_name) {
             diff_plan.pacman_install.push(package_name.clone());
         }
     }
-    for package_name in &system_config.packages.aur {
-        desired_pacman_and_aur_packages.insert(package_name.as_str());
-        if !system_snapshot.is_pacman_installed(package_name) {
-            diff_plan.aur_install.push(package_name.clone());
-        }
-    }
 
-    if system_config.mode == ReconcileMode::Strict {
-        for explicit_package_name in &system_snapshot.pacman_explicit {
-            if !desired_pacman_and_aur_packages.contains(explicit_package_name.as_str()) {
-                diff_plan.pacman_remove.push(explicit_package_name.clone());
+    for (backend_name, desired_package_list) in &system_config.packages.extra {
+        let backend_specification = system_config.backends.get(backend_name);
+        let backend_uses_pacman_db =
+            backend_specification.is_some_and(|backend| backend.uses_pacman_db);
+        if backend_uses_pacman_db {
+            for package_name in desired_package_list {
+                declared_pacman_db_packages.insert(package_name.as_str());
             }
         }
     }
 
+    let mut extra_removed_pacman_db_packages = BTreeSet::new();
     for (backend_name, desired_package_list) in &system_config.packages.extra {
+        let backend_specification = system_config.backends.get(backend_name);
+        let uses_pacman_db_directly = backend_specification
+            .is_some_and(|backend| backend.uses_pacman_db && backend.list_cmd.is_empty());
         let installed_package_set = system_snapshot.backend_packages.get(backend_name);
         let mut desired_package_set = BTreeSet::new();
         let mut packages_to_install = Vec::new();
         for package_name in desired_package_list {
             desired_package_set.insert(package_name.as_str());
-            let already_installed =
-                installed_package_set.is_some_and(|package_set| package_set.contains(package_name));
+            let already_installed = if uses_pacman_db_directly {
+                system_snapshot.is_pacman_installed(package_name)
+            } else {
+                installed_package_set.is_some_and(|package_set| package_set.contains(package_name))
+            };
             if !already_installed {
                 packages_to_install.push(package_name.clone());
             }
@@ -379,7 +382,7 @@ fn plan_packages(
         }
 
         if system_config.mode == ReconcileMode::Strict {
-            let Some(backend_specification) = system_config.backends.get(backend_name) else {
+            let Some(backend_specification) = backend_specification else {
                 continue;
             };
             if backend_specification.remove_cmd.is_empty() {
@@ -389,6 +392,10 @@ fn plan_packages(
                 let mut packages_to_remove = Vec::new();
                 for installed_package_name in installed_set {
                     if !desired_package_set.contains(installed_package_name.as_str()) {
+                        if backend_specification.uses_pacman_db {
+                            extra_removed_pacman_db_packages
+                                .insert(installed_package_name.as_str());
+                        }
                         packages_to_remove.push(installed_package_name.clone());
                     }
                 }
@@ -397,6 +404,16 @@ fn plan_packages(
                         .extra_remove
                         .insert(backend_name.clone(), packages_to_remove);
                 }
+            }
+        }
+    }
+
+    if system_config.mode == ReconcileMode::Strict {
+        for explicit_package_name in &system_snapshot.pacman_explicit {
+            if !declared_pacman_db_packages.contains(explicit_package_name.as_str())
+                && !extra_removed_pacman_db_packages.contains(explicit_package_name.as_str())
+            {
+                diff_plan.pacman_remove.push(explicit_package_name.clone());
             }
         }
     }
@@ -724,29 +741,72 @@ mod tests {
 
 
     #[test]
-    fn strict_mode_keeps_declared_aur_packages() {
+    fn strict_mode_handles_uses_pacman_db_backends() {
         let mut system_snapshot = SystemSnapshot::default();
         system_snapshot.pacman_explicit.insert("git".to_string());
         system_snapshot
             .pacman_explicit
-            .insert("paru-bin".to_string());
+            .insert("helper-installed".to_string());
         system_snapshot
             .pacman_explicit
             .insert("orphan".to_string());
+        system_snapshot
+            .pacman_explicit
+            .insert("backend-dropped".to_string());
+
+        let mut backends = BTreeMap::new();
+        backends.insert(
+            "aur".to_string(),
+            crate::config::BackendSpec {
+                install_cmd: vec!["helper".to_string(), "-S".to_string(), "{pkgs}".to_string()],
+                as_user: true,
+                uses_pacman_db: true,
+                ..Default::default()
+            },
+        );
+        backends.insert(
+            "custom_pacman".to_string(),
+            crate::config::BackendSpec {
+                list_cmd: vec!["helper".to_string(), "-Qqm".to_string()],
+                install_cmd: vec!["helper".to_string(), "-S".to_string(), "{pkgs}".to_string()],
+                remove_cmd: vec!["helper".to_string(), "-Rns".to_string(), "{pkgs}".to_string()],
+                as_user: true,
+                uses_pacman_db: true,
+            },
+        );
+        let mut custom_installed = BTreeSet::new();
+        custom_installed.insert("backend-dropped".to_string());
+        system_snapshot
+            .backend_packages
+            .insert("custom_pacman".to_string(), custom_installed);
+
+        let mut extra_packages = BTreeMap::new();
+        extra_packages.insert(
+            "aur".to_string(),
+            vec!["helper-installed".to_string(), "missing-pkg".to_string()],
+        );
+        extra_packages.insert("custom_pacman".to_string(), Vec::new());
 
         let system_config = SystemConfig {
             mode: ReconcileMode::Strict,
+            backends,
             packages: PackageSpec {
                 pacman: vec!["git".to_string()],
-                aur: vec!["paru-bin".to_string()],
-                ..Default::default()
+                extra: extra_packages,
             },
             ..Default::default()
         };
 
         let diff_plan = compute_plan(&system_config, &State::default(), &system_snapshot);
         assert!(diff_plan.pacman_install.is_empty());
-        assert!(diff_plan.aur_install.is_empty());
+        assert_eq!(
+            diff_plan.extra_install.get("aur"),
+            Some(&vec!["missing-pkg".to_string()])
+        );
+        assert_eq!(
+            diff_plan.extra_remove.get("custom_pacman"),
+            Some(&vec!["backend-dropped".to_string()])
+        );
         assert_eq!(diff_plan.pacman_remove, vec!["orphan"]);
     }
 

@@ -96,7 +96,7 @@ archdevel apply /opt/archdevel-test/configs/simple
 | 05 | `05_users_and_nested_dotfiles` | `useradd`, `usermod` (group + shell), nested parent directory `chown`, `$HOME` and absolute user files, user `on_change` |
 | 06 | `06_systemd_system_and_user_units` | System unit enable/start/idempotency/disable; user unit enablement via lingering when user dbus is available |
 | 07 | `07_custom_backends` | Root and `as_user = true` custom package backends plus strict-mode `remove_cmd` |
-| 08 | `08_aur_privilege_drop` | `paru` invoked via `runuser` as the **first** declared user |
+| 08 | `08_aur_privilege_drop` | Lua-defined AUR backend (`uses_pacman_db = true`, `{pkgs}` batching) invoked via `runuser` as the **first** declared user |
 | 09 | `09_strict_mode_pruning` | Strict-mode removal of dropped managed file, user, and systemd unit while preserving unmanaged files |
 | 10 | `10_real_pacman_install_and_strict_remove` | Live `pacman` install of `tree`, idempotent diff, and strict-mode `pacman -Rns` removal (skipped with `--offline`) |
 | 11 | `11_validate_cmd_and_binary_files` | Pre-commit `validate_cmd` abort (no live mutation, no `.bak`, no leftover `.tmp`), atomic commit, and binary file deployment |

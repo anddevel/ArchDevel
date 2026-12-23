@@ -8,6 +8,8 @@ use mlua::{Lua, LuaSerdeExt, Value};
 use crate::config::{FileSpec, SystemConfig, SystemdSpec};
 
 const MAX_OCTAL_FILE_MODE: u32 = 0o7777;
+const SINGLE_PACKAGE_PLACEHOLDER: &str = "{pkg}";
+const BATCH_PACKAGES_PLACEHOLDER: &str = "{pkgs}";
 const MERGE_HELPER_LUA: &str = r#"
 archdevel = archdevel or {}
 
@@ -484,7 +486,36 @@ fn register_dir_files_helper(lua_runtime: &Lua, config_directory: &Path) -> Resu
 }
 
 
-pub fn normalize_and_validate(
+pub fn validate_backend_command_template(
+    backend_name: &str,
+    command_field_name: &str,
+    command_template: &[String],
+) -> Result<()> {
+    let mut has_single_placeholder = false;
+    let mut has_batch_placeholder = false;
+    for argument_part in command_template {
+        if argument_part.contains(SINGLE_PACKAGE_PLACEHOLDER) {
+            has_single_placeholder = true;
+        }
+        if argument_part.contains(BATCH_PACKAGES_PLACEHOLDER) {
+            if argument_part != BATCH_PACKAGES_PLACEHOLDER {
+                bail!(
+                    "`{{pkgs}}` must appear as a standalone argument in backend `{backend_name}` {command_field_name}"
+                );
+            }
+            has_batch_placeholder = true;
+        }
+    }
+    if has_single_placeholder && has_batch_placeholder {
+        bail!(
+            "backend `{backend_name}` {command_field_name} cannot mix `{{pkg}}` and `{{pkgs}}` placeholders"
+        );
+    }
+    Ok(())
+}
+
+
+fn normalize_and_validate(
     mut system_config: SystemConfig,
     config_directory: &Path,
 ) -> Result<SystemConfig> {
@@ -525,19 +556,10 @@ pub fn normalize_and_validate(
     for package_name in &system_config.packages.pacman {
         validate_package_name(package_name, "packages.pacman")?;
     }
-    for package_name in &system_config.packages.aur {
-        validate_package_name(package_name, "packages.aur")?;
-    }
     for (backend_name, package_names) in &system_config.packages.extra {
         for package_name in package_names {
             validate_package_name(package_name, &format!("packages.extra.{backend_name}"))?;
         }
-    }
-
-    if !system_config.packages.aur.is_empty() && system_config.aur_user().is_none() {
-        bail!(
-            "packages.aur is non-empty, but no user is declared in `users` (paru runs as the first declared user)"
-        );
     }
 
     for backend_name in system_config.packages.extra.keys() {
@@ -552,7 +574,19 @@ pub fn normalize_and_validate(
         if backend_specification.install_cmd.is_empty() {
             bail!("backend `{backend_name}` must define a non-empty `install_cmd`");
         }
-        if backend_specification.as_user && system_config.aur_user().is_none() {
+        validate_backend_command_template(
+            backend_name,
+            "install_cmd",
+            &backend_specification.install_cmd,
+        )?;
+        if !backend_specification.remove_cmd.is_empty() {
+            validate_backend_command_template(
+                backend_name,
+                "remove_cmd",
+                &backend_specification.remove_cmd,
+            )?;
+        }
+        if backend_specification.as_user && system_config.primary_user().is_none() {
             bail!(
                 "backend `{backend_name}` sets `as_user = true`, but no user is declared in `users`"
             );
@@ -585,13 +619,15 @@ mod tests {
         let (system_config, _config_directory) =
             load_config(&example_directory).expect("example config should load");
 
-        assert_eq!(system_config.aur_user(), Some("anddevel"));
+        assert_eq!(system_config.primary_user(), Some("anddevel"));
         assert!(system_config.packages.pacman.contains(&"git".to_string()));
         assert!(system_config
             .packages
             .pacman
             .contains(&"neovim".to_string()));
         assert!(system_config.backends.contains_key("flatpak"));
+        assert!(system_config.backends.contains_key("aur"));
+        assert!(system_config.backends["aur"].uses_pacman_db);
         assert!(system_config.files.contains_key("/etc/pacman.conf"));
         let pacman_conf_spec = &system_config.files["/etc/pacman.conf"];
         assert!(pacman_conf_spec
@@ -687,20 +723,51 @@ mod tests {
 
 
     #[test]
-    fn rejects_aur_without_user() {
+    fn rejects_as_user_backend_without_user() {
         let temporary_directory =
             std::env::temp_dir().join(format!("archdevel-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&temporary_directory);
         fs::create_dir_all(&temporary_directory).unwrap();
         fs::write(
             temporary_directory.join("init.lua"),
-            r#"return { packages = { aur = { "paru-bin" } } }"#,
+            r#"return { backends = { aur = { install_cmd = { "paru", "-S", "{pkgs}" }, as_user = true } } }"#,
         )
         .unwrap();
 
         let load_error =
             load_config(&temporary_directory).expect_err("should fail without declared user");
-        assert!(load_error.to_string().contains("packages.aur"));
+        assert!(load_error.to_string().contains("as_user = true"));
+        let _ = fs::remove_dir_all(&temporary_directory);
+    }
+
+
+    #[test]
+    fn rejects_invalid_backend_placeholders() {
+        let temporary_directory = std::env::temp_dir().join(format!(
+            "archdevel-backend-placeholders-test-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&temporary_directory);
+        fs::create_dir_all(&temporary_directory).unwrap();
+
+        fs::write(
+            temporary_directory.join("init.lua"),
+            r#"return { backends = { bad = { install_cmd = { "tool", "{pkg}", "{pkgs}" } } } }"#,
+        )
+        .unwrap();
+        let mixed_error =
+            load_config(&temporary_directory).expect_err("should reject mixed placeholders");
+        assert!(mixed_error.to_string().contains("cannot mix"));
+
+        fs::write(
+            temporary_directory.join("init.lua"),
+            r#"return { backends = { bad = { install_cmd = { "tool", "--pkg={pkgs}" } } } }"#,
+        )
+        .unwrap();
+        let embedded_error =
+            load_config(&temporary_directory).expect_err("should reject embedded {pkgs}");
+        assert!(embedded_error.to_string().contains("standalone argument"));
+
         let _ = fs::remove_dir_all(&temporary_directory);
     }
 
@@ -735,7 +802,7 @@ return archdevel.merge(
             load_config(&temporary_directory).expect("merge config should load");
         assert_eq!(system_config.packages.pacman, vec!["git", "curl", "vim"]);
         assert_eq!(system_config.users.len(), 2);
-        assert_eq!(system_config.aur_user(), Some("alice"));
+        assert_eq!(system_config.primary_user(), Some("alice"));
         assert_eq!(system_config.users[0].groups, vec!["wheel", "docker"]);
         assert_eq!(system_config.users[0].shell.as_deref(), Some("/bin/zsh"));
         assert_eq!(system_config.users[1].name, "bob");
@@ -905,7 +972,7 @@ return {
             load_config(&config_directory).expect("sway-minimal config should load");
 
         assert_eq!(system_config.mode, crate::config::ReconcileMode::Additive);
-        assert_eq!(system_config.aur_user(), Some("admin"));
+        assert_eq!(system_config.primary_user(), Some("admin"));
         assert!(system_config.packages.pacman.contains(&"sway".to_string()));
         assert!(system_config
             .packages

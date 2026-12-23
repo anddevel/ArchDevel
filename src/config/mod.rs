@@ -36,8 +36,8 @@ pub struct SystemConfig {
 }
 
 impl SystemConfig {
-    /// The first declared user is used for privilege-dropped AUR builds (`paru`).
-    pub fn aur_user(&self) -> Option<&str> {
+    /// The first declared user is used for privilege-dropped backend commands (as_user = true).
+    pub fn primary_user(&self) -> Option<&str> {
         self.users
             .first()
             .map(|first_user| first_user.name.as_str())
@@ -59,7 +59,6 @@ pub struct UserSpec {
 #[serde(default, deny_unknown_fields)]
 pub struct PackageSpec {
     pub pacman: Vec<String>,
-    pub aur: Vec<String>,
     pub extra: BTreeMap<String, Vec<String>>,
 }
 
@@ -70,6 +69,7 @@ pub struct BackendSpec {
     pub install_cmd: Vec<String>,
     pub remove_cmd: Vec<String>,
     pub as_user: bool,
+    pub uses_pacman_db: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
