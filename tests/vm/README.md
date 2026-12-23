@@ -138,6 +138,6 @@ To keep a permanent Arch Linux VM initialized from the same cached cloud image (
 | 12 | `12_diff_hooks_and_lockfile` | `diff` displays `[hooks]` (`on_change` / `post_apply`) and live PID lockfile blocks concurrent `apply` |
 | 13 | `13_strict_base_and_kernel_failsafe` | Strict-mode failsafe refuses removing `base` or the last remaining kernel package |
 | 14 | `14_offline_cache_reinstall` | Offline `--offline` reinstall of `tree` directly from `/var/cache/pacman/pkg/` |
-| 15 | `15_btrfs_transactional` | On Btrfs roots, runs real `--btrfs-transactional --btrfs-no-switch` apply + failure snapshot cleanup; on non-Btrfs roots, verifies clean preflight refusal |
+| 15 | `15_btrfs_transactional` | Companion `scripts/archdevel-btrfs-tx.sh` apply + failure snapshot cleanup on Btrfs roots; clean preflight refusal on non-Btrfs roots |
 | 16 | `16_systemd_boot_only_and_global_user` | Boot-only system units (no `--now`), `systemctl --global` user units, bus-less per-user units, and `archdevel.dir_files` |
-| 17 | `17_serializers_boot_only_and_init` | `archdevel.to_json`/`to_ini`/`to_toml` Lua serializers, `--boot-only` CLI flag suppressing `--now`, and read-only `archdevel init --with-systemd` validation |
+| 17 | `17_serializers_boot_only_and_init` | `archdevel.to_json`, `lua/serialize.lua` (`to_ini`/`to_toml`), `--boot-only` CLI flag suppressing `--now`, and `scripts/archdevel-init.sh --with-systemd` validation |

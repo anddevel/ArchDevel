@@ -84,14 +84,16 @@ Global helpers under `archdevel`:
   - The `users` array is merged by `user.name`, preserving first-seen order so the first declared user remains deterministic.
 - `archdevel.dir_files(src_dir, dst_dir, opts)` recursively expands a directory of files into a `files`-compatible map (supporting optional `mode`, `on_change`, and `validate_cmd` in `opts`).
 - `archdevel.to_json(value, opts)` serializes a Lua table/value to JSON (`opts.pretty` defaults to `true`).
-- `archdevel.to_ini(table)` serializes a Lua table to INI with nested `[section.sub]` headers and repeated keys for scalar arrays.
-- `archdevel.to_toml(table)` serializes a Lua table to TOML (scalars before tables, bare/escaped keys, inline arrays, `[table]`, and `[[array_of_tables]]`).
+- Pure-Lua INI and TOML serializers live in `lua/serialize.lua` (`to_ini`, `to_toml`) to keep the Rust engine under 5,000 gross SLOC.
 
 `require(...)` resolves modules relative to the config directory containing `init.lua`.
 
 ## 6. CLI Commands
 
 - `archdevel validate <config> [--mode additive|strict] [--state PATH]` — Evaluate and validate the Lua config, printing a summary.
-- `archdevel diff <config> [--mode additive|strict] [--state PATH]` — Inspect the live system and state file and print the diff plan without mutating anything.
-- `archdevel apply <config> [--skip] [--offline] [--boot-only] [--btrfs-transactional] [--btrfs-snapshot-dir PATH] [--btrfs-no-switch] [--mode additive|strict] [--state PATH]` — Print the diff plan (including hooks and any partial-upgrade warning), prompt `[y/N]` (bypassed with `--skip`), apply changes in order (`global files` -> `pacman installs` -> `users (create/update)` -> `extra backend installs` -> `user files` -> `strict removals` -> `systemd` -> `hooks`), and save state incrementally after each phase. `--boot-only` suppresses `--now` on systemd units and is enabled automatically inside a chroot or non-systemd environment (`arch-chroot /mnt` from `archiso`).
-- `archdevel init <output> [--leaf-only] [--with-systemd] [--force]` — Inspect the live system and write a starter Lua config directory (`init.lua` + `profiles/packages.lua`).
+- `archdevel diff <config> [--mode additive|strict] [--state PATH]` — Inspect the live system and state file and print a plain-text diff plan without mutating anything. (Color + pager live in `scripts/archdevel-diff.sh`.)
+- `archdevel apply <config> [--skip] [--offline] [--no-packages] [--boot-only] [--mode additive|strict] [--state PATH]` — Print the diff plan (including hooks), prompt `[y/N]` (bypassed with `--skip`), stage `pacman -Syuw` and commit `pacman -Su` (with interactive `[c]ache` / `[s]kip` / `[a]bort` fallback on failure; skipped under `--no-packages` or replaced with cache `-U` under `--offline`), apply changes in order (`global files` -> `pacman upgrade/installs` -> `users (create/update)` -> `extra backend installs` -> `user files` -> `strict removals` -> `systemd` -> `hooks`), and save state incrementally after each phase. `--boot-only` suppresses `--now` on systemd units and is enabled automatically inside a chroot, non-systemd environment (`arch-chroot /mnt`), or when `ARCHDEVEL_IN_BTRFS_TRANSACTION=1` is set by `scripts/archdevel-btrfs-tx.sh`.
+- Companion scripts under `scripts/`:
+  - `scripts/archdevel-init.sh <output> [--leaf-only] [--with-systemd] [--force]` — Inspect the live system and write a starter Lua config directory (`init.lua` + `profiles/packages.lua`).
+  - `scripts/archdevel-btrfs-tx.sh <config> [--snapshot-dir PATH] [--no-switch] [--state PATH] [-- <apply args>]` — Snapshot `/` on Btrfs and run `archdevel apply` inside `systemd-nspawn`.
+  - `scripts/archdevel-diff.sh <diff args>` — ANSI colorizer and pager wrapper around `archdevel diff`.

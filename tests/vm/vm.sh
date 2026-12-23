@@ -635,9 +635,9 @@ cmd_sync() {
     scp "${SCP_ARGS[@]}" "${bin_path}" "root@127.0.0.1:/usr/local/bin/archdevel.new"
     ssh "${SSH_ARGS[@]}" "root@127.0.0.1" "chmod 0755 /usr/local/bin/archdevel.new && mv -f /usr/local/bin/archdevel.new /usr/local/bin/archdevel"
 
-    log "Syncing configs/, examples/, tests/vm/fixtures/, tests/vm/guest/ to /opt/archdevel-test/..."
-    tar -C "${REPO_ROOT}" -cf - configs examples tests/vm/fixtures tests/vm/guest \
-        | ssh "${SSH_ARGS[@]}" "root@127.0.0.1" "rm -rf /opt/archdevel-test && mkdir -p /opt/archdevel-test && tar -xf - -C /opt/archdevel-test"
+    log "Syncing configs/, examples/, scripts/, lua/, tests/vm/fixtures/, tests/vm/guest/ to /opt/archdevel-test/..."
+    tar -C "${REPO_ROOT}" -cf - configs examples scripts lua tests/vm/fixtures tests/vm/guest \
+        | ssh "${SSH_ARGS[@]}" "root@127.0.0.1" "rm -rf /opt/archdevel-test && mkdir -p /opt/archdevel-test && tar -xf - -C /opt/archdevel-test && chmod +x /opt/archdevel-test/scripts/*.sh"
     log "Sync complete."
 }
 

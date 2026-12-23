@@ -209,9 +209,9 @@ log "Uploading binary to ${REMOTE}:/usr/local/bin/archdevel..."
 scp "${SCP_OPTS[@]}" "${BIN_PATH}" "${REMOTE}:/usr/local/bin/archdevel.new"
 ssh "${SSH_OPTS[@]}" "${REMOTE}" "chmod 0755 /usr/local/bin/archdevel.new && mv -f /usr/local/bin/archdevel.new /usr/local/bin/archdevel"
 
-log "Syncing configs/, examples/, tests/vm/fixtures/, tests/vm/guest/ to ${REMOTE}:/opt/archdevel-test/..."
-tar -C "${REPO_ROOT}" -cf - configs examples tests/vm/fixtures tests/vm/guest \
-    | ssh "${SSH_OPTS[@]}" "${REMOTE}" "rm -rf /opt/archdevel-test && mkdir -p /opt/archdevel-test && tar -xf - -C /opt/archdevel-test && chmod +x /opt/archdevel-test/tests/vm/guest/run_suite.sh"
+log "Syncing configs/, examples/, scripts/, lua/, tests/vm/fixtures/, tests/vm/guest/ to ${REMOTE}:/opt/archdevel-test/..."
+tar -C "${REPO_ROOT}" -cf - configs examples scripts lua tests/vm/fixtures tests/vm/guest \
+    | ssh "${SSH_OPTS[@]}" "${REMOTE}" "rm -rf /opt/archdevel-test && mkdir -p /opt/archdevel-test && tar -xf - -C /opt/archdevel-test && chmod +x /opt/archdevel-test/tests/vm/guest/run_suite.sh /opt/archdevel-test/scripts/*.sh"
 
 GUEST_ARGS=()
 [[ -n "${FILTER}" ]] && GUEST_ARGS+=(--filter "${FILTER}")

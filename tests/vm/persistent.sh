@@ -769,9 +769,9 @@ command_sync() {
     scp "${SCP_ARGS[@]}" "${binary_path}" "root@127.0.0.1:/usr/local/bin/archdevel.new"
     ssh "${SSH_ARGS[@]}" "root@127.0.0.1" "chmod 0755 /usr/local/bin/archdevel.new && mv -f /usr/local/bin/archdevel.new /usr/local/bin/archdevel"
 
-    log_message "Syncing configs/ and examples/ to /opt/archdevel/..."
-    tar -C "${REPOSITORY_ROOT}" -cf - configs examples \
-        | ssh "${SSH_ARGS[@]}" "root@127.0.0.1" "mkdir -p /opt/archdevel && tar -xf - -C /opt/archdevel"
+    log_message "Syncing configs/, examples/, scripts/, and lua/ to /opt/archdevel/..."
+    tar -C "${REPOSITORY_ROOT}" -cf - configs examples scripts lua \
+        | ssh "${SSH_ARGS[@]}" "root@127.0.0.1" "mkdir -p /opt/archdevel && tar -xf - -C /opt/archdevel && chmod +x /opt/archdevel/scripts/*.sh"
     log_message "Sync complete."
 }
 

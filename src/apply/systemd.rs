@@ -5,7 +5,6 @@ use std::process::Command;
 
 use anyhow::{bail, Context, Result};
 
-use crate::apply::btrfs::in_btrfs_transaction;
 use crate::apply::privilege::run_as_user_status;
 use crate::diff::{ServiceChange, ServiceScope};
 
@@ -13,6 +12,12 @@ const OFFLINE_ROOT_FLAG: &str = "--root=/";
 const ROOT_DIRECTORY_PATH: &str = "/";
 const PID1_ROOT_DIRECTORY_PATH: &str = "/proc/1/root";
 const SYSTEMD_BOOTED_MARKER_PATH: &str = "/run/systemd/system";
+const IN_BTRFS_TRANSACTION_ENV_VAR: &str = "ARCHDEVEL_IN_BTRFS_TRANSACTION";
+
+
+pub fn in_btrfs_transaction() -> bool {
+    std::env::var_os(IN_BTRFS_TRANSACTION_ENV_VAR).is_some_and(|env_value| env_value == "1")
+}
 
 
 fn is_different_root_identity(

@@ -1,5 +1,5 @@
 pub mod lua;
-pub mod serialize;
+pub mod validate;
 
 use std::collections::BTreeMap;
 use std::fmt;

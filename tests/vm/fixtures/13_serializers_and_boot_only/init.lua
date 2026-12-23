@@ -1,3 +1,5 @@
+local serialize = dofile(archdevel.config_dir .. "/../../../../lua/serialize.lua")
+
 local bootonly_flag_unit = [[
 [Unit]
 Description=ArchDevel VM E2E --boot-only flag unit
@@ -24,7 +26,7 @@ return {
     },
     ["/etc/archdevel-test/serialized.ini"] = {
       mode = "0644",
-      content = archdevel.to_ini({
+      content = serialize.to_ini({
         main = {
           font = "monospace:size=11",
           item = { "alpha", "beta" },
@@ -33,7 +35,7 @@ return {
     },
     ["/etc/archdevel-test/serialized.toml"] = {
       mode = "0644",
-      content = archdevel.to_toml({
+      content = serialize.to_toml({
         terminal = {
           vt = 1,
         },

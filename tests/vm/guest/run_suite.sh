@@ -190,7 +190,7 @@ test_global_files_mode_drift_and_idempotency() {
     local hooks_log="/var/tmp/archdevel-test-hooks.log"
     rm -rf /etc/archdevel-test /var/lib/archdevel "${hooks_log}"
 
-    "${ARCHDEVEL}" apply "${FIXTURES}/01_files" --skip --state "${state}"
+    "${ARCHDEVEL}" apply "${FIXTURES}/01_files" --no-packages --skip --state "${state}"
 
     assert_file_exists /etc/archdevel-test/inline.conf
     assert_eq "$(cat /etc/archdevel-test/inline.conf)" "inline-value=true" "inline.conf content (merged override)"
@@ -220,7 +220,7 @@ test_global_files_mode_drift_and_idempotency() {
     assert_contains "${diff_out}" "no changes required" "idempotent diff"
 
     : > "${hooks_log}"
-    "${ARCHDEVEL}" apply "${FIXTURES}/01_files" --skip --state "${state}"
+    "${ARCHDEVEL}" apply "${FIXTURES}/01_files" --no-packages --skip --state "${state}"
     assert_eq "$(wc -l < "${hooks_log}" | tr -d ' ')" "0" "idempotent apply must not run hooks"
 
     # Mode-only drift detection and remediation.
@@ -228,13 +228,13 @@ test_global_files_mode_drift_and_idempotency() {
     diff_out="$("${ARCHDEVEL}" diff "${FIXTURES}/01_files" --state "${state}")"
     assert_contains "${diff_out}" "0644" "mode drift diff shows old mode"
     assert_contains "${diff_out}" "0600" "mode drift diff shows new mode"
-    "${ARCHDEVEL}" apply "${FIXTURES}/01_files" --skip --state "${state}"
+    "${ARCHDEVEL}" apply "${FIXTURES}/01_files" --no-packages --skip --state "${state}"
     assert_mode /etc/archdevel-test/inline.conf 0600
     assert_contains "$(cat "${hooks_log}")" "inline_changed" "mode-only change triggers on_change"
 
     # Verify default /var/lib/archdevel/state.json works when --state is omitted.
     rm -f /etc/archdevel-test/inline.conf
-    "${ARCHDEVEL}" apply "${FIXTURES}/01_files" --skip
+    "${ARCHDEVEL}" apply "${FIXTURES}/01_files" --no-packages --skip
     assert_file_exists /var/lib/archdevel/state.json
     assert_file_exists /etc/archdevel-test/inline.conf
 }
@@ -249,18 +249,18 @@ test_interactive_conflicts_and_symlink_safety() {
     printf 'custom-on-disk\n' > /etc/archdevel-test/conflict.conf
 
     # Top-level [y/N] abort
-    printf 'n\n' | "${ARCHDEVEL}" apply "${FIXTURES}/02_conflicts" --state "${state}" >/dev/null
+    printf 'n\n' | "${ARCHDEVEL}" apply "${FIXTURES}/02_conflicts" --no-packages --state "${state}" >/dev/null
     assert_eq "$(cat /etc/archdevel-test/conflict.conf)" "custom-on-disk" "abort preserves existing file"
     assert_file_missing "${state}"
 
     # Conflict [s]kip (must not add newly skipped file to managed_files)
-    printf 's\n' | "${ARCHDEVEL}" apply "${FIXTURES}/02_conflicts" --skip --state "${state}" >/dev/null
+    printf 's\n' | "${ARCHDEVEL}" apply "${FIXTURES}/02_conflicts" --no-packages --skip --state "${state}" >/dev/null
     assert_eq "$(cat /etc/archdevel-test/conflict.conf)" "custom-on-disk" "skip preserves existing file"
     assert_file_missing "${hooks_log}"
     assert_not_contains "$(cat "${state}")" "/etc/archdevel-test/conflict.conf" "skip-safe state excludes skipped file"
 
     # Conflict [b]ackup (preserves extension: conflict.conf.bak)
-    printf 'b\n' | "${ARCHDEVEL}" apply "${FIXTURES}/02_conflicts" --skip --state "${state}" >/dev/null
+    printf 'b\n' | "${ARCHDEVEL}" apply "${FIXTURES}/02_conflicts" --no-packages --skip --state "${state}" >/dev/null
     assert_eq "$(cat /etc/archdevel-test/conflict.conf)" "declared-v1" "backup writes declared content"
     assert_file_exists /etc/archdevel-test/conflict.conf.bak
     assert_eq "$(cat /etc/archdevel-test/conflict.conf.bak)" "custom-on-disk" "backup preserves old content"
@@ -270,7 +270,7 @@ test_interactive_conflicts_and_symlink_safety() {
     # Conflict [d]iff then [o]verwrite
     printf 'drift-again\n' > /etc/archdevel-test/conflict.conf
     local out
-    out="$(printf 'd\no\n' | "${ARCHDEVEL}" apply "${FIXTURES}/02_conflicts" --skip --state "${state}")"
+    out="$(printf 'd\no\n' | "${ARCHDEVEL}" apply "${FIXTURES}/02_conflicts" --no-packages --skip --state "${state}")"
     assert_contains "${out}" "-drift-again" "diff redisplays removed line"
     assert_eq "$(cat /etc/archdevel-test/conflict.conf)" "declared-v1" "overwrite replaces content"
 
@@ -280,7 +280,7 @@ test_interactive_conflicts_and_symlink_safety() {
     rm -f "${real_target}" "${sym_path}"
     printf 'preserve-me\n' > "${real_target}"
     ln -s "${real_target}" "${sym_path}"
-    printf 'o\n' | "${ARCHDEVEL}" apply "${FIXTURES}/02_conflicts/symlink_replace" --skip --state "${STATE_DIR}/02_sym.json" >/dev/null
+    printf 'o\n' | "${ARCHDEVEL}" apply "${FIXTURES}/02_conflicts/symlink_replace" --no-packages --skip --state "${STATE_DIR}/02_sym.json" >/dev/null
     if [[ -L "${sym_path}" ]]; then
         log_fail "expected symlink to be replaced with a regular file"
         return 1
@@ -295,7 +295,7 @@ test_users_and_nested_dotfiles() {
     local hooks_log="/var/tmp/archdevel-user-hooks.log"
     rm -f "${hooks_log}" "${state}"
 
-    "${ARCHDEVEL}" apply "${FIXTURES}/03_users/v1" --skip --state "${state}"
+    "${ARCHDEVEL}" apply "${FIXTURES}/03_users/v1" --no-packages --skip --state "${state}"
 
     id adtest1 >/dev/null
     id adtest2 >/dev/null
@@ -315,7 +315,7 @@ test_users_and_nested_dotfiles() {
     assert_contains "$(cat "${hooks_log}")" "user_file_v1" "user file v1 hook"
 
     # Update user group, shell, and dotfile content
-    printf 'o\n' | "${ARCHDEVEL}" apply "${FIXTURES}/03_users/v2" --skip --state "${state}" >/dev/null
+    printf 'o\n' | "${ARCHDEVEL}" apply "${FIXTURES}/03_users/v2" --no-packages --skip --state "${state}" >/dev/null
     assert_contains "$(id -nG adtest1)" "audio" "adtest1 added to audio"
     assert_eq "$(getent passwd adtest1 | cut -d: -f7)" "/bin/sh" "adtest1 v2 shell"
     assert_eq "$(cat /home/adtest1/.config/adtest/sub/app.conf)" "user-v2=true" "user dotfile v2 content"
@@ -331,7 +331,7 @@ test_systemd_system_and_user_units() {
     local state="${STATE_DIR}/04_systemd.json"
     rm -f /var/tmp/archdevel-systemd-ran "${state}"
 
-    "${ARCHDEVEL}" apply "${FIXTURES}/04_systemd/enable" --skip --state "${state}"
+    "${ARCHDEVEL}" apply "${FIXTURES}/04_systemd/enable" --no-packages --skip --state "${state}"
     systemctl is-enabled archdevel-test.service >/dev/null
     assert_file_exists /var/tmp/archdevel-systemd-ran
 
@@ -339,7 +339,7 @@ test_systemd_system_and_user_units() {
     diff_out="$("${ARCHDEVEL}" diff "${FIXTURES}/04_systemd/enable" --state "${state}")"
     assert_contains "${diff_out}" "no changes required" "systemd enable idempotent diff"
 
-    "${ARCHDEVEL}" apply "${FIXTURES}/04_systemd/disable" --skip --state "${state}"
+    "${ARCHDEVEL}" apply "${FIXTURES}/04_systemd/disable" --no-packages --skip --state "${state}"
     if systemctl is-enabled archdevel-test.service >/dev/null 2>&1; then
         log_fail "archdevel-test.service should be disabled"
         return 1
@@ -362,7 +362,7 @@ test_systemd_system_and_user_units() {
         if [[ -S "/run/user/${uid}/bus" ]]; then
             local user_state="${STATE_DIR}/04_user_systemd.json"
             rm -f "/home/adtest1/.adtest-user-systemd-ran" "${user_state}"
-            "${ARCHDEVEL}" apply "${FIXTURES}/04_systemd/user_unit" --skip --state "${user_state}"
+            "${ARCHDEVEL}" apply "${FIXTURES}/04_systemd/user_unit" --no-packages --skip --state "${user_state}"
             systemctl --machine=adtest1@.host --user is-enabled archdevel-user-test.service >/dev/null
             assert_file_exists "/home/adtest1/.adtest-user-systemd-ran"
         else
@@ -422,13 +422,13 @@ exec /usr/local/bin/adtest-mock-pkg "${db}" "$@"
 EOF
     chmod 0755 /usr/local/bin/adtest-mock-user-pkg
 
-    "${ARCHDEVEL}" apply "${FIXTURES}/05_backends/v1" --skip --state "${state}"
+    "${ARCHDEVEL}" apply "${FIXTURES}/05_backends/v1" --offline --skip --state "${state}"
     assert_contains "$(cat "${root_db}")" "alpha" "mockroot alpha installed"
     assert_contains "$(cat "${root_db}")" "beta" "mockroot beta installed"
     assert_contains "$(cat "${user_db}")" "u-one" "mockuser u-one installed"
     assert_contains "$(cat "${user_log}")" "adtest1 install u-one" "mockuser ran as adtest1"
 
-    "${ARCHDEVEL}" apply "${FIXTURES}/05_backends/v2" --skip --state "${state}"
+    "${ARCHDEVEL}" apply "${FIXTURES}/05_backends/v2" --offline --skip --state "${state}"
     assert_contains "$(cat "${root_db}")" "alpha" "mockroot alpha kept"
     assert_not_contains "$(cat "${root_db}")" "beta" "mockroot beta removed in strict mode"
     assert_not_contains "$(cat "${user_db}")" "u-one" "mockuser u-one removed in strict mode"
@@ -454,7 +454,7 @@ echo "HOME=${HOME:-} XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-}" >> /var/tmp/adtest-pa
 EOF
     chmod 0755 "${paru_stub}"
 
-    "${ARCHDEVEL}" apply "${FIXTURES}/06_aur" --skip --state "${state}"
+    "${ARCHDEVEL}" apply "${FIXTURES}/06_aur" --offline --skip --state "${state}"
     assert_contains "$(cat "${paru_log}")" "adtest1 -S --needed --noconfirm -- adtest-aur-pkg adtest-aur-pkg-two" "paru batched and invoked as first user"
     assert_contains "$(cat "${paru_log}")" "HOME=/home/adtest1 XDG_RUNTIME_DIR=" "runuser sanitized target user env"
 }
@@ -467,12 +467,12 @@ test_strict_mode_pruning() {
     printf 'leave-me-alone\n' > "${unmanaged}"
     rm -f "${state}"
 
-    "${ARCHDEVEL}" apply "${FIXTURES}/07_strict/v1" --skip --state "${state}"
+    "${ARCHDEVEL}" apply "${FIXTURES}/07_strict/v1" --offline --skip --state "${state}"
     assert_file_exists /etc/archdevel-test/strict-drop.conf
     id adstrict >/dev/null
     systemctl is-enabled archdevel-strict.service >/dev/null
 
-    "${ARCHDEVEL}" apply "${FIXTURES}/07_strict/v2" --skip --state "${state}"
+    "${ARCHDEVEL}" apply "${FIXTURES}/07_strict/v2" --offline --skip --state "${state}"
     assert_file_missing /etc/archdevel-test/strict-drop.conf
     if id adstrict >/dev/null 2>&1; then
         log_fail "managed user adstrict should have been removed in strict mode"
@@ -508,7 +508,7 @@ test_real_pacman_install_and_strict_remove() {
     diff_out="$("${ARCHDEVEL}" diff "${FIXTURES}/08_pacman/install" --state "${state}")"
     assert_contains "${diff_out}" "no changes required" "pacman install idempotent diff"
 
-    "${ARCHDEVEL}" apply "${FIXTURES}/08_pacman/remove" --skip --state "${state}"
+    "${ARCHDEVEL}" apply "${FIXTURES}/08_pacman/remove" --offline --skip --state "${state}"
     if pacman -Q tree >/dev/null 2>&1; then
         log_fail "tree should have been removed by strict mode"
         return 1
@@ -526,7 +526,7 @@ test_validate_cmd_and_binary_files() {
 
     local err_out=""
     local rc=0
-    err_out="$(printf 'b\n' | "${ARCHDEVEL}" apply "${FIXTURES}/09_validate_and_binary/bad" --skip --state "${state}" 2>&1)" || rc=$?
+    err_out="$(printf 'b\n' | "${ARCHDEVEL}" apply "${FIXTURES}/09_validate_and_binary/bad" --no-packages --skip --state "${state}" 2>&1)" || rc=$?
     if [[ "${rc}" -eq 0 ]]; then
         log_fail "invalid validate_cmd unexpectedly succeeded"
         return 1
@@ -539,7 +539,7 @@ test_validate_cmd_and_binary_files() {
         return 1
     fi
 
-    printf 'o\n' | "${ARCHDEVEL}" apply "${FIXTURES}/09_validate_and_binary/good" --skip --state "${state}" >/dev/null
+    printf 'o\n' | "${ARCHDEVEL}" apply "${FIXTURES}/09_validate_and_binary/good" --no-packages --skip --state "${state}" >/dev/null
     assert_eq "$(cat "${target}")" "VALID_MARKER=ok" "valid file committed atomically"
     assert_mode "${target}" 0640
     assert_file_exists "${blob}"
@@ -585,7 +585,7 @@ test_strict_base_and_kernel_failsafe() {
 
     local err_out=""
     local rc=0
-    err_out="$("${ARCHDEVEL}" apply "${FIXTURES}/10_ordering_and_failsafe/base_remove" --skip --state "${state}" 2>&1)" || rc=$?
+    err_out="$("${ARCHDEVEL}" apply "${FIXTURES}/10_ordering_and_failsafe/base_remove" --offline --skip --state "${state}" 2>&1)" || rc=$?
     if [[ "${rc}" -eq 0 ]]; then
         log_fail "strict mode unexpectedly allowed removing base"
         return 1
@@ -594,7 +594,7 @@ test_strict_base_and_kernel_failsafe() {
     pacman -Q base >/dev/null
 
     rc=0
-    err_out="$("${ARCHDEVEL}" apply "${FIXTURES}/10_ordering_and_failsafe/kernel_remove" --skip --state "${state}" 2>&1)" || rc=$?
+    err_out="$("${ARCHDEVEL}" apply "${FIXTURES}/10_ordering_and_failsafe/kernel_remove" --offline --skip --state "${state}" 2>&1)" || rc=$?
     if [[ "${rc}" -eq 0 ]]; then
         log_fail "strict mode unexpectedly allowed removing all kernels"
         return 1
@@ -626,12 +626,13 @@ test_offline_cache_reinstall() {
     pacman -Q tree >/dev/null
 }
 
-# 15. Opt-in Btrfs transactional apply (success + failure cleanup on Btrfs; preflight refusal otherwise)
+# 15. Companion Btrfs transactional wrapper (success + failure cleanup on Btrfs; preflight refusal otherwise)
 test_btrfs_transactional() {
     local state="${STATE_DIR}/15_btrfs.json"
     local snap_dir="/var/tmp/archdevel-btrfs-snaps"
     local tx_file="/etc/archdevel-test/btrfs-tx.conf"
     local tx_bad_file="/etc/archdevel-test/btrfs-tx-bad.conf"
+    local btrfs_wrapper="${TEST_ROOT}/scripts/archdevel-btrfs-tx.sh"
     rm -f "${state}" "${tx_file}" "${tx_bad_file}"
     rm -rf "${snap_dir}"
 
@@ -640,20 +641,20 @@ test_btrfs_transactional() {
     if [[ "${fstype}" != "btrfs" ]]; then
         local err_out=""
         local rc=0
-        err_out="$("${ARCHDEVEL}" apply "${FIXTURES}/01_files" --btrfs-transactional --skip --state "${state}" 2>&1)" || rc=$?
+        err_out="$(ARCHDEVEL_BIN="${ARCHDEVEL}" "${btrfs_wrapper}" "${FIXTURES}/01_files" --skip --state "${state}" 2>&1)" || rc=$?
         if [[ "${rc}" -eq 0 ]]; then
-            log_fail "--btrfs-transactional unexpectedly succeeded on ${fstype} root"
+            log_fail "archdevel-btrfs-tx.sh unexpectedly succeeded on ${fstype} root"
             return 1
         fi
         assert_contains "${err_out}" "Btrfs" "Btrfs requirement error message"
         return 0
     fi
 
-    # Success path with --btrfs-no-switch: snapshot has file, live root does NOT.
-    "${ARCHDEVEL}" apply "${FIXTURES}/11_btrfs_tx" \
-        --btrfs-transactional --btrfs-no-switch \
-        --btrfs-snapshot-dir "${snap_dir}" \
-        --skip --state "${state}"
+    # Success path with --no-switch: snapshot has file, live root does NOT.
+    ARCHDEVEL_BIN="${ARCHDEVEL}" "${btrfs_wrapper}" "${FIXTURES}/11_btrfs_tx" \
+        --no-switch \
+        --snapshot-dir "${snap_dir}" \
+        --no-packages --skip --state "${state}"
 
     assert_file_missing "${tx_file}"
     local created_snap
@@ -669,10 +670,10 @@ test_btrfs_transactional() {
     # Failure path: failed apply must discard the snapshot cleanly.
     local fail_rc=0
     set +e
-    "${ARCHDEVEL}" apply "${FIXTURES}/11_btrfs_tx_bad" \
-        --btrfs-transactional --btrfs-no-switch \
-        --btrfs-snapshot-dir "${snap_dir}" \
-        --skip --state "${state}" </dev/null >/dev/null 2>&1
+    ARCHDEVEL_BIN="${ARCHDEVEL}" "${btrfs_wrapper}" "${FIXTURES}/11_btrfs_tx_bad" \
+        --no-switch \
+        --snapshot-dir "${snap_dir}" \
+        --no-packages --skip --state "${state}" </dev/null >/dev/null 2>&1
     fail_rc=$?
     set -e
     if [[ "${fail_rc}" -eq 0 ]]; then
@@ -694,7 +695,7 @@ test_systemd_boot_only_and_global_user() {
     local state="${STATE_DIR}/16_systemd_graphical.json"
     rm -f /var/tmp/archdevel-bootonly-ran "${state}"
 
-    "${ARCHDEVEL}" apply "${FIXTURES}/12_systemd_graphical/enable" --skip --state "${state}"
+    "${ARCHDEVEL}" apply "${FIXTURES}/12_systemd_graphical/enable" --no-packages --skip --state "${state}"
 
     systemctl is-enabled archdevel-bootonly.service >/dev/null
     assert_file_missing /var/tmp/archdevel-bootonly-ran
@@ -708,7 +709,7 @@ test_systemd_boot_only_and_global_user() {
     diff_out="$("${ARCHDEVEL}" diff "${FIXTURES}/12_systemd_graphical/enable" --state "${state}")"
     assert_contains "${diff_out}" "no changes required" "graphical systemd enable idempotent diff"
 
-    "${ARCHDEVEL}" apply "${FIXTURES}/12_systemd_graphical/disable" --skip --state "${state}"
+    "${ARCHDEVEL}" apply "${FIXTURES}/12_systemd_graphical/disable" --no-packages --skip --state "${state}"
 
     if systemctl is-enabled archdevel-bootonly.service >/dev/null 2>&1; then
         log_fail "archdevel-bootonly.service should be disabled"
@@ -731,7 +732,7 @@ test_serializers_boot_only_and_init() {
     local init_directory="/var/tmp/archdevel-init-test"
     rm -rf /var/tmp/archdevel-flag-bootonly-ran "${init_directory}" "${state}"
 
-    "${ARCHDEVEL}" apply "${FIXTURES}/13_serializers_and_boot_only" --boot-only --skip --state "${state}"
+    "${ARCHDEVEL}" apply "${FIXTURES}/13_serializers_and_boot_only" --no-packages --boot-only --skip --state "${state}"
 
     assert_contains "$(cat /etc/archdevel-test/serialized.json)" '"app": "archdevel"' "serialized json app"
     assert_contains "$(cat /etc/archdevel-test/serialized.json)" '"enabled": true' "serialized json enabled"
@@ -743,7 +744,7 @@ test_serializers_boot_only_and_init() {
     systemctl is-enabled archdevel-flag-bootonly.service >/dev/null
     assert_file_missing /var/tmp/archdevel-flag-bootonly-ran
 
-    "${ARCHDEVEL}" init "${init_directory}" --with-systemd
+    "${TEST_ROOT}/scripts/archdevel-init.sh" "${init_directory}" --with-systemd
     "${ARCHDEVEL}" validate "${init_directory}" >/dev/null
     assert_contains "$(cat "${init_directory}/profiles/packages.lua")" "pacman = {" "init packages lua has pacman table"
     assert_contains "$(cat "${init_directory}/init.lua")" "archdevel-flag-bootonly.service" "init lua includes enabled unit"

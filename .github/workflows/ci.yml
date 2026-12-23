@@ -19,6 +19,25 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      - name: Check 5,000 SLOC limit
+        run: |
+          python3 -c '
+          import glob, sys
+          total_sloc = 0
+          for path in sorted(glob.glob("src/**/*.rs", recursive=True)):
+              with open(path, "r", encoding="utf-8") as handle:
+                  for line in handle:
+                      stripped = line.strip()
+                      if stripped and not stripped.startswith("//"):
+                          total_sloc += 1
+          print(f"Gross src/**/*.rs SLOC: {total_sloc} / 5000")
+          if total_sloc > 5000:
+              sys.exit(f"ERROR: gross SLOC {total_sloc} exceeds 5000 limit")
+          '
+
+      - name: Check shell scripts
+        run: bash -n scripts/*.sh tests/vm/guest/run_suite.sh tests/vm/vm.sh tests/vm/run.sh tests/vm/persistent.sh
+
       - name: Run tests
         run: cargo test --locked
 

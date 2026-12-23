@@ -1,3 +1,6 @@
+#[cfg(test)]
+mod tests;
+
 use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
@@ -269,6 +272,14 @@ fn create_staged_temp(
 }
 
 
+fn describe_symlink_target(target_path: &Path) -> String {
+    let target_text = fs::read_link(target_path)
+        .map(|target| target.display().to_string())
+        .unwrap_or_else(|_| "<unreadable>".to_string());
+    format!("<symlink -> {target_text}>")
+}
+
+
 fn apply_file_with_resolver<F>(
     target_path: &Path,
     file_specification: &FileSpec,
@@ -310,12 +321,7 @@ where
                 return Ok(ApplyFileOutcome::Unchanged);
             }
             let existing_description = if existing_metadata.file_type().is_symlink() {
-                format!(
-                    "<symlink -> {}>",
-                    fs::read_link(target_path)
-                        .map(|existing_target| existing_target.display().to_string())
-                        .unwrap_or_else(|_| "<unreadable>".to_string())
-                )
+                describe_symlink_target(target_path)
             } else {
                 format!("<existing entry at {}>", target_path.display())
             };
@@ -362,12 +368,7 @@ where
 
     match fs::symlink_metadata(target_path) {
         Ok(existing_metadata) if existing_metadata.file_type().is_symlink() => {
-            let existing_description = format!(
-                "<symlink -> {}>",
-                fs::read_link(target_path)
-                    .map(|existing_target| existing_target.display().to_string())
-                    .unwrap_or_else(|_| "<unreadable>".to_string())
-            );
+            let existing_description = describe_symlink_target(target_path);
             let chosen_action =
                 conflict_resolver(target_path, existing_description.as_bytes(), &desired_bytes)?;
             if chosen_action == ConflictAction::Skip {
@@ -469,315 +470,4 @@ pub fn remove_file(target_path: &Path) -> Result<()> {
 
 pub fn collect_managed_files(managed_file_set: &BTreeSet<String>) -> Vec<String> {
     managed_file_set.iter().cloned().collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use std::io::Cursor;
-
-    use super::*;
-
-
-    fn test_dir(test_name: &str) -> PathBuf {
-        let temporary_directory =
-            std::env::temp_dir().join(format!("archdevel-{test_name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&temporary_directory);
-        fs::create_dir_all(&temporary_directory).unwrap();
-        temporary_directory
-    }
-
-
-    #[test]
-    fn backup_path_appends_bak_preserving_extension() {
-        assert_eq!(
-            backup_path(Path::new("/etc/pacman.conf")),
-            PathBuf::from("/etc/pacman.conf.bak")
-        );
-        assert_eq!(
-            backup_path(Path::new("/etc/sudoers.d/10-wheel")),
-            PathBuf::from("/etc/sudoers.d/10-wheel.bak")
-        );
-        assert_eq!(
-            backup_path(Path::new("/home/admin/.bashrc")),
-            PathBuf::from("/home/admin/.bashrc.bak")
-        );
-    }
-
-
-    #[test]
-    fn prompt_conflict_handles_valid_inputs_and_errors_on_eof() {
-        let target_path = Path::new("/etc/test.conf");
-
-        let mut output_buffer = Vec::new();
-        let selected_action = prompt_conflict_io(
-            target_path,
-            b"old\n",
-            b"new\n",
-            &mut Cursor::new(b"x\nd\nb\n"),
-            &mut output_buffer,
-        )
-        .expect("valid input after invalid and diff should succeed");
-        assert_eq!(selected_action, ConflictAction::Backup);
-        let rendered_output = String::from_utf8(output_buffer).unwrap();
-        assert!(rendered_output.contains("please enter o, b, s, or d"));
-
-        let mut eof_output_buffer = Vec::new();
-        let eof_error = prompt_conflict_io(
-            target_path,
-            b"old\n",
-            b"new\n",
-            &mut Cursor::new(b""),
-            &mut eof_output_buffer,
-        )
-        .expect_err("EOF must return an error instead of looping");
-        assert!(eof_error.to_string().contains("unexpected EOF"));
-    }
-
-
-    #[test]
-    fn missing_ancestors_returns_only_dirs_to_create() {
-        let temporary_directory = test_dir("missing-ancestors");
-        let deep_directory = temporary_directory.join("a/b/c");
-        assert_eq!(
-            missing_ancestors(&deep_directory),
-            vec![
-                temporary_directory.join("a"),
-                temporary_directory.join("a/b"),
-                temporary_directory.join("a/b/c")
-            ]
-        );
-        let _ = fs::remove_dir_all(&temporary_directory);
-    }
-
-
-    #[test]
-    fn apply_file_replaces_symlink_without_clobbering_target() {
-        let temporary_directory = test_dir("symlink-replace");
-        let real_target_path = temporary_directory.join("real.txt");
-        let symlink_path = temporary_directory.join("managed.txt");
-        fs::write(&real_target_path, "original target\n").unwrap();
-        symlink(&real_target_path, &symlink_path).unwrap();
-
-        let replacement_specification = FileSpec {
-            content: Some("new managed content\n".to_string()),
-            ..Default::default()
-        };
-
-        let apply_outcome =
-            apply_file_with_resolver(&symlink_path, &replacement_specification, None, |_, old_bytes, _| {
-                assert!(String::from_utf8_lossy(old_bytes).contains("symlink ->"));
-                Ok(ConflictAction::Overwrite)
-            })
-            .expect("overwriting symlink with file should succeed");
-
-        assert_eq!(apply_outcome, ApplyFileOutcome::Changed);
-        assert!(!fs::symlink_metadata(&symlink_path)
-            .unwrap()
-            .file_type()
-            .is_symlink());
-        assert_eq!(
-            fs::read_to_string(&symlink_path).unwrap(),
-            "new managed content\n"
-        );
-        assert_eq!(
-            fs::read_to_string(&real_target_path).unwrap(),
-            "original target\n"
-        );
-
-        let _ = fs::remove_dir_all(&temporary_directory);
-    }
-
-
-    #[test]
-    fn apply_file_handles_create_unchanged_chmod_backup_and_skip() {
-        let temporary_directory = test_dir("apply-outcomes");
-        let target_path = temporary_directory.join("nested/dir/app.conf");
-
-        let specification_version_1 = FileSpec {
-            content: Some("v1\n".to_string()),
-            mode: Some("0644".to_string()),
-            ..Default::default()
-        };
-        assert_eq!(
-            apply_file_with_resolver(&target_path, &specification_version_1, None, |_, _, _| {
-                panic!("create should not prompt")
-            })
-            .unwrap(),
-            ApplyFileOutcome::Changed
-        );
-        assert_eq!(
-            apply_file_with_resolver(&target_path, &specification_version_1, None, |_, _, _| {
-                panic!("unchanged should not prompt")
-            })
-            .unwrap(),
-            ApplyFileOutcome::Unchanged
-        );
-
-        let specification_chmod_only = FileSpec {
-            content: Some("v1\n".to_string()),
-            mode: Some("0600".to_string()),
-            ..Default::default()
-        };
-        assert_eq!(
-            apply_file_with_resolver(&target_path, &specification_chmod_only, None, |_, _, _| {
-                panic!("mode-only change should not prompt")
-            })
-            .unwrap(),
-            ApplyFileOutcome::Changed
-        );
-        assert_eq!(
-            fs::metadata(&target_path).unwrap().permissions().mode() & PERMISSION_BITS_MASK,
-            0o600
-        );
-
-        let specification_version_2 = FileSpec {
-            content: Some("v2\n".to_string()),
-            mode: Some("0644".to_string()),
-            ..Default::default()
-        };
-        assert_eq!(
-            apply_file_with_resolver(&target_path, &specification_version_2, None, |_, _, _| {
-                Ok(ConflictAction::Skip)
-            })
-            .unwrap(),
-            ApplyFileOutcome::Skipped
-        );
-        assert_eq!(fs::read_to_string(&target_path).unwrap(), "v1\n");
-
-        assert_eq!(
-            apply_file_with_resolver(&target_path, &specification_version_2, None, |_, _, _| {
-                Ok(ConflictAction::Backup)
-            })
-            .unwrap(),
-            ApplyFileOutcome::Changed
-        );
-        assert_eq!(fs::read_to_string(&target_path).unwrap(), "v2\n");
-        assert_eq!(fs::read_to_string(backup_path(&target_path)).unwrap(), "v1\n");
-
-        let _ = fs::remove_dir_all(&temporary_directory);
-    }
-
-
-    #[test]
-    fn validate_cmd_blocks_commit_and_cleans_up_temp_file() {
-        let temporary_directory = test_dir("validate-cmd");
-        let target_path = temporary_directory.join("sudoers.test");
-        fs::write(&target_path, "original-valid\n").unwrap();
-
-        let invalid_specification = FileSpec {
-            content: Some("broken content\n".to_string()),
-            mode: Some("0440".to_string()),
-            validate_cmd: vec![
-                "sh".to_string(),
-                "-c".to_string(),
-                "grep -q VALID_OK \"$1\"".to_string(),
-                "sh".to_string(),
-                "{path}".to_string(),
-            ],
-            ..Default::default()
-        };
-
-        let validation_error =
-            apply_file_with_resolver(&target_path, &invalid_specification, None, |_, _, _| {
-                Ok(ConflictAction::Backup)
-            })
-            .expect_err("invalid staged file must abort before commit");
-        assert!(validation_error.to_string().contains("validation failed"));
-        assert_eq!(
-            fs::read_to_string(&target_path).unwrap(),
-            "original-valid\n"
-        );
-        assert!(!backup_path(&target_path).exists());
-
-        // No stray temp files left behind.
-        let mut leftover_temp_files = Vec::new();
-        for directory_entry in fs::read_dir(&temporary_directory).unwrap() {
-            if let Ok(entry) = directory_entry {
-                let entry_name = entry.file_name().to_string_lossy().into_owned();
-                if entry_name.ends_with(".tmp") {
-                    leftover_temp_files.push(entry_name);
-                }
-            }
-        }
-        assert!(
-            leftover_temp_files.is_empty(),
-            "leftover temp files: {leftover_temp_files:?}"
-        );
-
-        let valid_specification = FileSpec {
-            content: Some("VALID_OK\n".to_string()),
-            mode: Some("0640".to_string()),
-            validate_cmd: vec![
-                "sh".to_string(),
-                "-c".to_string(),
-                "grep -q VALID_OK \"$1\"".to_string(),
-                "sh".to_string(),
-                "{path}".to_string(),
-            ],
-            ..Default::default()
-        };
-        let apply_outcome =
-            apply_file_with_resolver(&target_path, &valid_specification, None, |_, _, _| {
-                Ok(ConflictAction::Overwrite)
-            })
-            .expect("valid staged file should commit");
-        assert_eq!(apply_outcome, ApplyFileOutcome::Changed);
-        assert_eq!(fs::read_to_string(&target_path).unwrap(), "VALID_OK\n");
-        assert_eq!(
-            fs::metadata(&target_path).unwrap().permissions().mode() & PERMISSION_BITS_MASK,
-            0o640
-        );
-
-        let _ = fs::remove_dir_all(&temporary_directory);
-    }
-
-
-    #[test]
-    fn binary_file_create_idempotent_and_overwrite() {
-        let temporary_directory = test_dir("binary-file");
-        let first_source_path = temporary_directory.join("b1.bin");
-        let second_source_path = temporary_directory.join("b2.bin");
-        let destination_path = temporary_directory.join("target.bin");
-        fs::write(&first_source_path, [0x00, 0xff, 0xfe, 0x80]).unwrap();
-        fs::write(&second_source_path, [0xde, 0xad, 0xbe, 0xef]).unwrap();
-
-        let first_specification = FileSpec {
-            source: Some(first_source_path),
-            mode: Some("0644".to_string()),
-            ..Default::default()
-        };
-        assert_eq!(
-            apply_file_with_resolver(&destination_path, &first_specification, None, |_, _, _| {
-                panic!("create should not prompt")
-            })
-            .unwrap(),
-            ApplyFileOutcome::Changed
-        );
-        assert_eq!(
-            apply_file_with_resolver(&destination_path, &first_specification, None, |_, _, _| {
-                panic!("unchanged binary should not prompt")
-            })
-            .unwrap(),
-            ApplyFileOutcome::Unchanged
-        );
-
-        let second_specification = FileSpec {
-            source: Some(second_source_path),
-            mode: Some("0644".to_string()),
-            ..Default::default()
-        };
-        assert_eq!(
-            apply_file_with_resolver(&destination_path, &second_specification, None, |_, _, _| {
-                Ok(ConflictAction::Overwrite)
-            })
-            .unwrap(),
-            ApplyFileOutcome::Changed
-        );
-        assert_eq!(
-            fs::read(&destination_path).unwrap(),
-            vec![0xde, 0xad, 0xbe, 0xef]
-        );
-
-        let _ = fs::remove_dir_all(&temporary_directory);
-    }
 }
