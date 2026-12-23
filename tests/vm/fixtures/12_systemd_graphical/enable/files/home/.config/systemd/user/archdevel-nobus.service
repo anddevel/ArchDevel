@@ -1,0 +1,9 @@
+[Unit]
+Description=ArchDevel VM E2E bus-less user unit
+
+[Service]
+Type=oneshot
+ExecStart=/bin/true
+
+[Install]
+WantedBy=default.target

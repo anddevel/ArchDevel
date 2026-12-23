@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Run tests
+        run: cargo test --locked
+
+      - name: Validate example config
+        run: cargo run --locked -- validate examples/cachyos-minimal
+
+      - name: Validate simple server config
+        run: cargo run --locked -- validate configs/simple
+
+      - name: Validate minimal Sway config
+        run: cargo run --locked -- validate configs/sway-minimal
