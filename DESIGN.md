@@ -1,99 +1,57 @@
-# archdevel Design Specification
+# archdevel `minicore` Design Specification
 
-`archdevel` is a single-binary declarative configuration engine for Arch Linux / CachyOS written in Rust with an embedded **Lua 5.4** runtime (`mlua`, vendored). It does not pin package versions, since rolling Arch/CachyOS upstreams do not guarantee pinned package history.
+`archdevel` (`minicore`) is a single-binary Lua 5.4 host written in Rust with a hard **1,000 gross SLOC** cap across `src/**/*.rs` (including unit tests). All declarative Arch Linux policy belongs in the embedded, user-overridable Lua standard library (`stdlib/`).
 
-## 1. Execution & Privilege Model
+## 1. Execution & CLI Model
 
-- `archdevel apply` **runs as `root`**.
-- System-level operations (`/etc` files, `/etc/pacman.conf`, `useradd`/`usermod`/`userdel`, `pacman`, system `systemctl`) execute directly as `root`.
-- Per-user operations (`$HOME` dotfiles, `systemctl --user`, and backends with `as_user = true` such as Lua-configured AUR helpers) drop privileges via `runuser -u <user> -- ...`.
-- **Primary user:** Backends setting `as_user = true` execute as the **first declared user** in `users`. AUR support is defined in Lua (not hardcoded in Rust), so users who do not want an AUR helper do not need one.
+- Rust performs **no CLI flag parsing** (no `clap`).
+- On startup, Rust boots the Lua 5.4 VM, populates `core.args` with raw `argv[1..]`, loads `require("archdevel.init")`, calls `main(core.args)`, and exits with the returned integer status (`nil`/`true` -> `0`, `false` -> `1`).
+- Typed flag parsing lives in Lua (`stdlib/args.lua` as `archdevel.args`).
 
-## 2. Reconciliation Modes
+## 2. Module Resolution & Overrides
 
-The reconciliation mode is declared in Lua (`mode = "additive"` or `mode = "strict"`) and can be overridden on the CLI via `--mode`:
+Modules embedded from `stdlib/` live under the `archdevel.*` namespace:
 
-- **`additive` (default):** Install declared packages, create/update declared users, deploy declared files, enable/disable declared systemd units. Never removes undeclared packages, users, services, or files.
-- **`strict`:** Additionally removes:
-  - explicitly installed `pacman` packages not declared in `packages.pacman` (and undeclared packages for custom backends that define `list_cmd` and `remove_cmd`),
-  - previously managed users dropped from `users`,
-  - previously managed files dropped from `files`,
-  - previously managed systemd units dropped from `systemd.enable`.
+1. `ARCHDEVEL_LIB` environment variable directory (prepended to `package.path` if set)
+2. Standard `package.path` (allows per-config overrides)
+3. Native C `.so` modules via `package.cpath` / `package.loadlib`
+4. Embedded `stdlib/` modules compiled into the binary via `include_str!`
 
-## 3. Configuration File Priority & Conflicts
+`core.builtin(module_name)` evaluates and caches the embedded module directly, allowing disk overrides to wrap built-ins without recursion.
 
-- Prefer global configuration under `/etc` wherever applications support it (including declaring `/etc/pacman.conf` directly).
-- Fall back to per-user files declared under `user.files` (paths relative to `$HOME`, or absolute) when an application has no global configuration.
-- When a target file already exists with different content (or is a symlink pointing elsewhere), `archdevel` prints a unified diff and prompts interactively:
-  - `[o]verwrite` — replace the existing file
-  - `[b]ackup` — move the existing file to `<path>.bak` and write the new file
-  - `[s]kip` — leave the existing file untouched
-  - `[d]iff` — redisplay the unified diff
-- Each file entry supports:
-  - `validate_cmd` (command template with `{path}` substitution) executed against a same-directory staged temp file *before* atomic `rename()` into place.
-  - `on_change` commands that run only when that file was actually created or modified.
-- All file operations are binary-safe (raw bytes), preserve existing file modes when `mode` is omitted, and resolve real primary `uid:gid` from `/etc/passwd` when chowning user files.
+## 3. Rust Microkernel FFI (`core.*`)
 
-## 4. State Tracking & Locking
+### Error Convention
+- `core.exec`: returns `{ code, stdout, stderr }` on process exit (non-zero exit codes are data); returns `nil, err` on invalid arguments or spawn failure.
+- `core.stat`, `core.user_info`: return `nil` when missing; return `nil, err` on OS/I/O error.
+- All other functions return `value` (or `true`) on success, or `nil, err` on failure.
 
-`archdevel` persists state atomically at `/var/lib/archdevel/state.json` (configurable via `--state`) **incrementally after each completed apply phase** so interrupted runs still reflect resources that already changed:
+### Primitives
+| Function | Behavior |
+|---|---|
+| `core.version` | Crate version string |
+| `core.program` | Raw `argv[0]` |
+| `core.args` | 1-indexed array of raw CLI arguments (`argv[1..]`) |
+| `core.builtin(name)` | Load/cache original embedded `archdevel.*` module |
+| `core.to_json(value, pretty)` | Serialize Lua value to JSON string |
+| `core.from_json(text)` | Parse JSON string into Lua value |
+| `core.stat(path)` | `symlink_metadata`: `{ kind, mode, uid, gid, size, target? }` or `nil` |
+| `core.read(path)` | Read raw bytes as Lua string |
+| `core.write_atomic(path, bytes, opts)` | Sibling temp write + sync + mode preservation/override + `owner` (`chown`) + `validate_cmd` (`{path}`) + atomic `rename` |
+| `core.symlink_atomic(target, link, opts)` | Sibling temp symlink + optional `owner` (`lchown`) + atomic `rename` |
+| `core.remove(path)` | Remove file, symlink, or empty directory (`NotFound` is a no-op) |
+| `core.walk(dir)` | Recursively list entries (`{ relative, path, kind }`), sorted, never following symlinked directories |
+| `core.is_root()` | True when effective UID (from `/proc/self/status`) is `0` |
+| `core.user_info(name)` | Lookup `/etc/passwd` + `/etc/group`: `{ name, uid, gid, home, shell, groups }` or `nil` |
+| `core.exec(argv, opts)` | Direct `execvp` with optional `as_user` (`runuser`), `capture`, `stdin`, `env`, `cwd` |
+| `core.with_lock(path, fn)` | Exclusive PID lockfile with stale `/proc/<pid>` recovery and RAII cleanup on Lua error |
 
-```json
-{
-  "managed_users": [],
-  "managed_files": [],
-  "managed_services": [],
-  "managed_packages": {}
-}
-```
+Unified diff generation is intentionally excluded from Rust and tracked for `stdlib/` in [TO_IMPLEMENT.md](TO_IMPLEMENT.md).
 
-An exclusive lockfile (`/run/archdevel.lock`, or `<state>.lock` for custom `--state` paths) prevents overlapping `apply` invocations and recovers stale lockfiles automatically.
+## 4. Lua 5.4 Runtime Configuration
 
-State tracks what `archdevel` itself owns so removals in `strict` mode can safely distinguish managed users, files, and services from untouched system resources.
+The VM is created with `unsafe { Lua::unsafe_new_with(StdLib::ALL_SAFE, LuaOptions::default()) }`, which loads standard Lua libraries without `debug` while keeping native C `.so` module loading enabled.
 
-## 4b. Safety Failsafes, Partial Upgrades & Transactional Mode
+## 5. Dependencies
 
-- **Strict-mode package failsafe:** `archdevel` detects installed kernels via `pacman -Qoq /usr/lib/modules/*/vmlinuz` and refuses to remove `base` or the last remaining kernel without a replacement kernel declared in `packages.pacman`.
-- **User lockout failsafe:** Refuses to remove `root` or the active `SUDO_USER` in strict mode.
-- **Two-phase package staging & offline cache reinstall:** Pacman installs run `pacman -Sw` first to download/verify packages before installing. If offline (or passed `--offline`), `archdevel` resolves the latest matching archives from `/var/cache/pacman/pkg/` and installs via `pacman -U`.
-- **Partial upgrades:** Allowed for system recovery, with an explicit warning banner before and after apply whenever `pacman -Qu` reports outdated packages.
-- **Opt-in Btrfs transactional apply (`--btrfs-transactional`):** On Btrfs roots, snapshots `/` into a writable subvolume, runs `apply` inside it via `systemd-nspawn` (without `systemctl --now`), deletes the snapshot on failure, or switches the default subvolume on success (unless `--btrfs-no-switch`).
-- **Fail-fast probes & hook transparency:** Failed `pacman` or backend `list_cmd` probes abort immediately (only `NotFound` on backend binaries is tolerated for bootstrapping). `archdevel diff` displays all `on_change` and `post_apply` commands before confirmation.
-
-## 5. Lua 5.4 DSL
-
-An entrypoint `init.lua` returns a table matching:
-
-- `mode`: `"additive" | "strict"`
-- `users`: ordered array of `{ name, groups, shell, create_home, files, systemd }`
-- `packages`: `{ pacman = {...}, extra = { [backend_name] = {...} } }`
-- `backends`: map of custom backends `{ list_cmd = {...}, install_cmd = {...}, remove_cmd = {...}, as_user = bool, uses_pacman_db = bool }`
-  - Commands support either `{pkg}` (one invocation per package) or standalone `{pkgs}` (single batched invocation). They cannot be mixed in the same command template.
-  - Setting `uses_pacman_db = true` tells `diff` to coordinate with the `pacman` DB (so strict mode keeps declared packages and uses `pacman -Qq` when `list_cmd` is omitted) — ideal for Lua-defined AUR backends using `paru`, `yay`, `pikaur`, etc.
-- `files`: map of absolute path -> `{ source | content | symlink, mode, validate_cmd, on_change }`
-- `systemd`: `{ enable = {...}, enable_boot_only = {...}, disable = {...}, disable_boot_only = {...}, global_user_enable = {...}, global_user_disable = {...} }`
-  - `enable` / `disable` apply with `--now` (except when `--boot-only`, chroot/non-systemd detection, or `--btrfs-transactional` is active, in which case `--root=/` is used without `--now`).
-  - `enable_boot_only` / `disable_boot_only` omit `--now` (ideal for display managers like `greetd.service` and bus-less per-user units via `runuser -u <user> -- systemctl --user --root=/`).
-  - `global_user_enable` / `global_user_disable` (top-level only) run `systemctl --global enable|disable` (ideal for `pipewire`, `wireplumber`, etc.).
-- `hooks`: `{ post_apply = {...} }`
-
-Global helpers under `archdevel`:
-- `archdevel.merge(...)` deep-merges tables:
-  - Nested maps are merged recursively.
-  - String arrays are concatenated and deduplicated while preserving first-seen order.
-  - The `users` array is merged by `user.name`, preserving first-seen order so the first declared user remains deterministic.
-- `archdevel.dir_files(src_dir, dst_dir, opts)` recursively expands a directory of files into a `files`-compatible map (supporting optional `mode`, `on_change`, and `validate_cmd` in `opts`).
-- `archdevel.to_json(value, opts)` serializes a Lua table/value to JSON (`opts.pretty` defaults to `true`).
-- Pure-Lua INI and TOML serializers live in `lua/serialize.lua` (`to_ini`, `to_toml`) to keep the Rust engine under 5,000 gross SLOC.
-
-`require(...)` resolves modules relative to the config directory containing `init.lua`.
-
-## 6. CLI Commands
-
-- `archdevel validate <config> [--mode additive|strict] [--state PATH]` — Evaluate and validate the Lua config, printing a summary.
-- `archdevel diff <config> [--mode additive|strict] [--state PATH]` — Inspect the live system and state file and print a plain-text diff plan without mutating anything. (Color + pager live in `scripts/archdevel-diff.sh`.)
-- `archdevel apply <config> [--skip] [--offline] [--no-packages] [--boot-only] [--mode additive|strict] [--state PATH]` — Print the diff plan (including hooks), prompt `[y/N]` (bypassed with `--skip`), stage `pacman -Syuw` and commit `pacman -Su` (with interactive `[c]ache` / `[s]kip` / `[a]bort` fallback on failure; skipped under `--no-packages` or replaced with cache `-U` under `--offline`), apply changes in order (`global files` -> `pacman upgrade/installs` -> `users (create/update)` -> `extra backend installs` -> `user files` -> `strict removals` -> `systemd` -> `hooks`), and save state incrementally after each phase. `--boot-only` suppresses `--now` on systemd units and is enabled automatically inside a chroot, non-systemd environment (`arch-chroot /mnt`), or when `ARCHDEVEL_IN_BTRFS_TRANSACTION=1` is set by `scripts/archdevel-btrfs-tx.sh`.
-- Companion scripts under `scripts/`:
-  - `scripts/archdevel-init.sh <output> [--leaf-only] [--with-systemd] [--force]` — Inspect the live system and write a starter Lua config directory (`init.lua` + `profiles/packages.lua`).
-  - `scripts/archdevel-btrfs-tx.sh <config> [--snapshot-dir PATH] [--no-switch] [--state PATH] [-- <apply args>]` — Snapshot `/` on Btrfs and run `archdevel apply` inside `systemd-nspawn`.
-  - `scripts/archdevel-diff.sh <diff args>` — ANSI colorizer and pager wrapper around `archdevel diff`.
+Only three crates: `mlua` (vendored Lua 5.4 + `serialize`), `serde_json`, and `anyhow`.

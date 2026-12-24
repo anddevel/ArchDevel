@@ -1,2 +1,0 @@
-# Allow members of group wheel to execute any command (password-prompted)
-%wheel ALL=(ALL:ALL) ALL

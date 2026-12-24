@@ -2,14 +2,11 @@
 name = "archdevel"
 version = "0.1.0"
 edition = "2021"
-description = "Declarative Arch Linux / CachyOS configuration engine powered by embedded Lua 5.4"
+description = "Minimal Rust microkernel and embedded Lua 5.4 runtime for declarative Arch Linux configuration"
 license = "MIT"
 repository = "https://github.com/anddevel/ArchDevel"
 
 [dependencies]
 mlua = { version = "0.10", features = ["lua54", "vendored", "serialize"] }
-clap = { version = "4", features = ["derive"] }
-serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 anyhow = "1"
-similar = "2"
