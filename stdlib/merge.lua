@@ -7,6 +7,15 @@ local COMMAND_ARGV_FIELDS = {
     remove_cmd = true,
 }
 
+local BACKEND_MUTUALLY_EXCLUSIVE_PAIRS = {
+    list_cmd = "list",
+    list = "list_cmd",
+    install_cmd = "install",
+    install = "install_cmd",
+    remove_cmd = "remove",
+    remove = "remove_cmd",
+}
+
 
 local function is_array(candidate_table)
     if type(candidate_table) ~= "table" then
@@ -106,6 +115,10 @@ end
 
 merge_tables = function(destination_table, source_table, parent_key_name)
     for entry_key, entry_value in pairs(source_table) do
+        local exclusive_counterpart = BACKEND_MUTUALLY_EXCLUSIVE_PAIRS[entry_key]
+        if exclusive_counterpart ~= nil and destination_table[exclusive_counterpart] ~= nil then
+            destination_table[exclusive_counterpart] = nil
+        end
         local existing_value = destination_table[entry_key]
         if existing_value == nil then
             destination_table[entry_key] = deep_copy(entry_value)

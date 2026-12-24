@@ -209,20 +209,28 @@ end
 
 function pipeline_module.default_providers()
     local files_provider_module = require("archdevel.providers.files")
+    local pacman_provider_module = require("archdevel.providers.pacman")
+    local backends_provider_module = require("archdevel.providers.backends")
     local users_provider_module = require("archdevel.providers.users")
     local systemd_provider_module = require("archdevel.providers.systemd")
     local hooks_provider_module = require("archdevel.providers.hooks")
 
     local files_providers = files_provider_module.providers()
+    local pacman_providers = pacman_provider_module.providers()
+    local backends_providers = backends_provider_module.providers()
     local users_providers = users_provider_module.providers()
     local systemd_providers = systemd_provider_module.providers()
 
     return {
         global_files = files_providers.global_files,
+        pacman = pacman_providers.pacman,
         users = users_providers.users,
+        backends = backends_providers.backends,
         user_files = files_providers.user_files,
         systemd_disable = systemd_providers.systemd_disable,
         files_remove = files_providers.files_remove,
+        backends_remove = backends_providers.backends_remove,
+        pacman_remove = pacman_providers.pacman_remove,
         users_remove = users_providers.users_remove,
         systemd_enable = systemd_providers.systemd_enable,
         hooks = hooks_provider_module.provider(),
@@ -542,6 +550,7 @@ end
 function pipeline_module.plan(ordered_providers, normalized_config, state_table, run_context)
     local context_options = run_context or {}
     local plan_context = {
+        command = context_options.command,
         mode = normalized_config.mode,
         config_dir = context_options.config_dir,
         flags = context_options.flags or {},
@@ -561,6 +570,7 @@ function pipeline_module.plan(ordered_providers, normalized_config, state_table,
         local state_slice = state_module.get_provider(state_table, provider.state_key)
         local probed_state = {}
         local provider_plan_context = {
+            command = plan_context.command,
             mode = plan_context.mode,
             config_dir = plan_context.config_dir,
             flags = plan_context.flags,

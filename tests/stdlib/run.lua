@@ -9,6 +9,8 @@ local test_modules = {
     "test_render",
     "test_hooks",
     "test_files",
+    "test_pacman",
+    "test_backends",
     "test_users",
     "test_systemd",
     "test_diff_apply_cli",

@@ -250,6 +250,63 @@ return archdevel.merge(base, {
             harness.assert_equal(extended_result.backends.custom_lua.is_lua, true)
         end,
     },
+    {
+        name = "validates Lua callback backends, rejects mixed pairs, and allows username string as_user",
+        run = function()
+            local valid_result, valid_errors = config_module.validate({
+                backends = {
+                    aur_lua = {
+                        list = function()
+                            return {}
+                        end,
+                        install = function()
+                            return true
+                        end,
+                        remove = function()
+                            return true
+                        end,
+                        as_user = "builder",
+                        uses_pacman_db = true,
+                    },
+                },
+                packages = {
+                    extra = {
+                        aur_lua = { "yay-bin" },
+                    },
+                },
+            })
+            harness.assert_equal(valid_errors, nil)
+            harness.assert_equal(type(valid_result.backends.aur_lua.install), "function")
+            harness.assert_equal(valid_result.backends.aur_lua.as_user, "builder")
+
+            local bad_result, bad_errors = config_module.validate({
+                backends = {
+                    mixed = {
+                        list_cmd = { "tool", "list" },
+                        list = function()
+                            return {}
+                        end,
+                        install_cmd = { "tool", "install", "{pkg}" },
+                        install = function()
+                            return true
+                        end,
+                        remove_cmd = { "tool", "remove", "{pkg}" },
+                        remove = function()
+                            return true
+                        end,
+                        as_user = "-baduser",
+                    },
+                    missing_install = {},
+                },
+            })
+            harness.assert_equal(bad_result, nil)
+            harness.assert_list_contains_substring(bad_errors, "cannot specify both `list_cmd` and `list`")
+            harness.assert_list_contains_substring(bad_errors, "cannot specify both `install_cmd` and `install`")
+            harness.assert_list_contains_substring(bad_errors, "cannot specify both `remove_cmd` and `remove`")
+            harness.assert_list_contains_substring(bad_errors, "invalid user name `-baduser`")
+            harness.assert_list_contains_substring(bad_errors, "or define `install` function")
+        end,
+    },
 }
 
 return function()

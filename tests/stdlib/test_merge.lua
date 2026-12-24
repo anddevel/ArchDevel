@@ -95,6 +95,48 @@ local test_cases = {
         end,
     },
     {
+        name = "clears conflicting backend command template or Lua callback counterpart on merge",
+        run = function()
+            local custom_install = function()
+                return true
+            end
+            local merged_to_lua = merge_module.merge(
+                {
+                    backends = {
+                        aur = {
+                            list_cmd = { "paru", "-Qqm" },
+                            install_cmd = { "paru", "-S", "{pkg}" },
+                            remove_cmd = { "paru", "-Rns", "{pkg}" },
+                        },
+                    },
+                },
+                {
+                    backends = {
+                        aur = {
+                            install = custom_install,
+                        },
+                    },
+                }
+            )
+            harness.assert_equal(merged_to_lua.backends.aur.install_cmd, nil)
+            harness.assert_equal(merged_to_lua.backends.aur.install, custom_install)
+            harness.assert_deep_equal(merged_to_lua.backends.aur.list_cmd, { "paru", "-Qqm" })
+
+            local merged_to_cmd = merge_module.merge(
+                merged_to_lua,
+                {
+                    backends = {
+                        aur = {
+                            install_cmd = { "yay", "-S", "{pkg}" },
+                        },
+                    },
+                }
+            )
+            harness.assert_equal(merged_to_cmd.backends.aur.install, nil)
+            harness.assert_deep_equal(merged_to_cmd.backends.aur.install_cmd, { "yay", "-S", "{pkg}" })
+        end,
+    },
+    {
         name = "merges users by name preserving order and retaining malformed entries",
         run = function()
             local merged_config = merge_module.merge(

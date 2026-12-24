@@ -8,6 +8,8 @@ local VALIDATE_FLAG_SCHEMA = {
 local DIFF_FLAG_SCHEMA = {
     mode = "string",
     state = "string",
+    offline = "bool",
+    ["no-packages"] = "bool",
     color = "string",
     ["no-pager"] = "bool",
     json = "bool",
@@ -34,7 +36,7 @@ local function print_usage()
         .. "  archdevel help\n"
         .. "  archdevel version\n"
         .. "  archdevel validate <config> [--mode additive|strict] [--json]\n"
-        .. "  archdevel diff <config> [--mode additive|strict] [--state PATH] [--color auto|always|never] [--no-pager] [--json] [--exit-code]\n"
+        .. "  archdevel diff <config> [--mode additive|strict] [--state PATH] [--offline] [--no-packages] [--color auto|always|never] [--no-pager] [--json] [--exit-code]\n"
         .. "  archdevel apply <config> [--mode additive|strict] [--state PATH] [--skip] [--offline] [--no-packages] [--boot-only] [--color auto|always|never] [--no-pager]\n"
         .. "  archdevel eval <script.lua> [args...]\n"
         .. "\n"
@@ -71,7 +73,7 @@ local function extract_tail_arguments(raw_arguments, start_index)
 end
 
 
-local function build_execution_plan(config_path, mode_override, state_path, command_flags)
+local function build_execution_plan(config_path, mode_override, state_path, command_flags, command_name)
     local config_module = require("archdevel.config")
     local state_module = require("archdevel.state")
     local pipeline_module = require("archdevel.pipeline")
@@ -107,6 +109,7 @@ local function build_execution_plan(config_path, mode_override, state_path, comm
         normalized_config,
         state_table,
         {
+            command = command_name,
             config_dir = load_metadata.config_dir,
             flags = command_flags,
         }
@@ -231,7 +234,7 @@ local function run_diff(subcommand_arguments)
         return 1
     end
     if #parsed_arguments.positionals ~= 1 or #parsed_arguments.passthrough > 0 then
-        io.stderr:write("error: usage: archdevel diff <config> [--mode additive|strict] [--state PATH] [--color auto|always|never] [--no-pager] [--json] [--exit-code]\n")
+        io.stderr:write("error: usage: archdevel diff <config> [--mode additive|strict] [--state PATH] [--offline] [--no-packages] [--color auto|always|never] [--no-pager] [--json] [--exit-code]\n")
         return 1
     end
 
@@ -246,9 +249,12 @@ local function run_diff(subcommand_arguments)
         parsed_arguments.flags.mode,
         parsed_arguments.flags.state,
         {
+            offline = parsed_arguments.flags.offline == true,
+            no_packages = parsed_arguments.flags["no-packages"] == true,
             color = parsed_arguments.flags.color,
             no_pager = parsed_arguments.flags["no-pager"],
-        }
+        },
+        "diff"
     )
     if plan_bundle == nil then
         return 1
@@ -309,7 +315,8 @@ local function run_apply(subcommand_arguments)
         parsed_arguments.positionals[1],
         parsed_arguments.flags.mode,
         parsed_arguments.flags.state,
-        command_flags
+        command_flags,
+        "apply"
     )
     if plan_bundle == nil then
         return 1

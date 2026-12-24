@@ -213,7 +213,7 @@ local test_cases = {
         end,
     },
     {
-        name = "core.builtin loads original archdevel.pipeline with Milestone 3 DAG order",
+        name = "core.builtin loads original archdevel.pipeline with Milestone 4 DAG order",
         run = function()
             local builtin_pipeline = core.builtin("archdevel.pipeline")
             harness.assert_equal(type(builtin_pipeline.resolve), "function")
@@ -224,10 +224,14 @@ local test_cases = {
             harness.assert_equal(resolve_error, nil)
             harness.assert_deep_equal(provider_names(ordered), {
                 "global_files",
+                "pacman",
                 "users",
+                "backends",
                 "user_files",
                 "systemd_disable",
                 "files_remove",
+                "backends_remove",
+                "pacman_remove",
                 "users_remove",
                 "systemd_enable",
                 "hooks",

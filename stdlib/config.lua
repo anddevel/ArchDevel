@@ -46,6 +46,9 @@ local ALLOWED_BACKEND_KEYS = {
     list_cmd = true,
     install_cmd = true,
     remove_cmd = true,
+    list = true,
+    install = true,
+    remove = true,
     as_user = true,
     uses_pacman_db = true,
 }
@@ -838,24 +841,76 @@ function config_module.validate(raw_config, validation_options)
                         add_validation_error(error_list, backend_label, "must be a table")
                     else
                         check_unknown_keys(backend_spec, ALLOWED_BACKEND_KEYS, backend_label, error_list, nil)
+
+                        local list_cmd_label = format_field_path(backend_label, "list_cmd")
+                        local list_fn_label = format_field_path(backend_label, "list")
                         local validated_list_cmd = validate_string_array(
                             backend_spec.list_cmd,
-                            format_field_path(backend_label, "list_cmd"),
+                            list_cmd_label,
                             error_list
                         )
+                        local validated_list_fn = nil
+                        if backend_spec.list ~= nil then
+                            if type(backend_spec.list) ~= "function" then
+                                add_validation_error(
+                                    error_list,
+                                    list_fn_label,
+                                    "must be a function, got " .. type(backend_spec.list)
+                                )
+                            else
+                                validated_list_fn = backend_spec.list
+                            end
+                        end
+                        if backend_spec.list_cmd ~= nil and backend_spec.list ~= nil then
+                            add_validation_error(
+                                error_list,
+                                backend_label,
+                                "cannot specify both `list_cmd` and `list`"
+                            )
+                        end
+
                         local install_cmd_label = format_field_path(backend_label, "install_cmd")
+                        local install_fn_label = format_field_path(backend_label, "install")
                         local validated_install_cmd = validate_string_array(
                             backend_spec.install_cmd,
                             install_cmd_label,
                             error_list
                         )
-                        if #validated_install_cmd == 0 then
-                            add_validation_error(error_list, install_cmd_label, "must be a non-empty array of strings")
-                        else
-                            validate_backend_command_template(validated_install_cmd, install_cmd_label, error_list)
+                        if backend_spec.install_cmd ~= nil then
+                            if #validated_install_cmd == 0 then
+                                add_validation_error(error_list, install_cmd_label, "must be a non-empty array of strings")
+                            else
+                                validate_backend_command_template(validated_install_cmd, install_cmd_label, error_list)
+                            end
+                        end
+                        local validated_install_fn = nil
+                        if backend_spec.install ~= nil then
+                            if type(backend_spec.install) ~= "function" then
+                                add_validation_error(
+                                    error_list,
+                                    install_fn_label,
+                                    "must be a function, got " .. type(backend_spec.install)
+                                )
+                            else
+                                validated_install_fn = backend_spec.install
+                            end
+                        end
+                        if backend_spec.install_cmd ~= nil and backend_spec.install ~= nil then
+                            add_validation_error(
+                                error_list,
+                                backend_label,
+                                "cannot specify both `install_cmd` and `install`"
+                            )
+                        elseif backend_spec.install_cmd == nil and backend_spec.install == nil then
+                            add_validation_error(
+                                error_list,
+                                install_cmd_label,
+                                "must be a non-empty array of strings (or define `install` function)"
+                            )
                         end
 
                         local remove_cmd_label = format_field_path(backend_label, "remove_cmd")
+                        local remove_fn_label = format_field_path(backend_label, "remove")
                         local validated_remove_cmd = validate_string_array(
                             backend_spec.remove_cmd,
                             remove_cmd_label,
@@ -864,18 +919,49 @@ function config_module.validate(raw_config, validation_options)
                         if #validated_remove_cmd > 0 then
                             validate_backend_command_template(validated_remove_cmd, remove_cmd_label, error_list)
                         end
-
-                        local as_user = validate_optional_boolean(
-                            backend_spec.as_user,
-                            format_field_path(backend_label, "as_user"),
-                            false,
-                            error_list
-                        )
-                        if as_user and declared_user_count == 0 then
+                        local validated_remove_fn = nil
+                        if backend_spec.remove ~= nil then
+                            if type(backend_spec.remove) ~= "function" then
+                                add_validation_error(
+                                    error_list,
+                                    remove_fn_label,
+                                    "must be a function, got " .. type(backend_spec.remove)
+                                )
+                            else
+                                validated_remove_fn = backend_spec.remove
+                            end
+                        end
+                        if backend_spec.remove_cmd ~= nil and backend_spec.remove ~= nil then
                             add_validation_error(
                                 error_list,
-                                format_field_path(backend_label, "as_user"),
-                                "requires at least one user declared in `users`"
+                                backend_label,
+                                "cannot specify both `remove_cmd` and `remove`"
+                            )
+                        end
+
+                        local as_user_label = format_field_path(backend_label, "as_user")
+                        local validated_as_user = false
+                        if backend_spec.as_user == nil then
+                            validated_as_user = false
+                        elseif type(backend_spec.as_user) == "boolean" then
+                            validated_as_user = backend_spec.as_user
+                            if validated_as_user and declared_user_count == 0 then
+                                add_validation_error(
+                                    error_list,
+                                    as_user_label,
+                                    "requires at least one user declared in `users`"
+                                )
+                            end
+                        elseif type(backend_spec.as_user) == "string" then
+                            local valid_username = validate_username(backend_spec.as_user, as_user_label, error_list)
+                            if valid_username ~= nil then
+                                validated_as_user = valid_username
+                            end
+                        else
+                            add_validation_error(
+                                error_list,
+                                as_user_label,
+                                "must be a boolean or username string, got " .. type(backend_spec.as_user)
                             )
                         end
 
@@ -890,7 +976,10 @@ function config_module.validate(raw_config, validation_options)
                             list_cmd = validated_list_cmd,
                             install_cmd = validated_install_cmd,
                             remove_cmd = validated_remove_cmd,
-                            as_user = as_user,
+                            list = validated_list_fn,
+                            install = validated_install_fn,
+                            remove = validated_remove_fn,
+                            as_user = validated_as_user,
                             uses_pacman_db = uses_pacman_db,
                         }
                     end

@@ -22,6 +22,8 @@ const EMBEDDED_MODULES: &[(&str, &str)] = &[
     ("archdevel.render", include_str!("../stdlib/render.lua")),
     ("archdevel.providers.hooks", include_str!("../stdlib/providers/hooks.lua")),
     ("archdevel.providers.files", include_str!("../stdlib/providers/files.lua")),
+    ("archdevel.providers.pacman", include_str!("../stdlib/providers/pacman.lua")),
+    ("archdevel.providers.backends", include_str!("../stdlib/providers/backends.lua")),
     ("archdevel.providers.users", include_str!("../stdlib/providers/users.lua")),
     ("archdevel.providers.systemd", include_str!("../stdlib/providers/systemd.lua")),
 ];

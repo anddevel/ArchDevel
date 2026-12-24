@@ -117,13 +117,13 @@ local test_cases = {
                 write_demo_config(temp_dir, false)
 
                 local bad_code, _, bad_stderr = capture_cli({
-                    "diff", temp_dir, "--state", state_path, "--color", "purple",
+                    "diff", temp_dir, "--state", state_path, "--no-packages", "--color", "purple",
                 })
                 harness.assert_equal(bad_code, 1)
                 harness.assert_true(bad_stderr:find("invalid --color", 1, true) ~= nil, bad_stderr)
 
                 local drift_code, drift_stdout, drift_stderr = capture_cli({
-                    "diff", temp_dir, "--state", state_path, "--color", "never", "--no-pager", "--exit-code",
+                    "diff", temp_dir, "--state", state_path, "--no-packages", "--color", "never", "--no-pager", "--exit-code",
                 })
                 harness.assert_equal(drift_code, 2)
                 harness.assert_equal(drift_stderr, "")
@@ -131,7 +131,7 @@ local test_cases = {
                 harness.assert_true(drift_stdout:find("+desired", 1, true) ~= nil)
 
                 local json_code, json_stdout = capture_cli({
-                    "diff", temp_dir, "--state", state_path, "--json",
+                    "diff", temp_dir, "--state", state_path, "--no-packages", "--json",
                 })
                 harness.assert_equal(json_code, 0)
                 local decoded_plan = core.from_json(json_stdout)
@@ -143,7 +143,7 @@ local test_cases = {
                 assert(state_module.save(state_path, clean_state))
 
                 local clean_code, clean_stdout = capture_cli({
-                    "diff", temp_dir, "--state", state_path, "--no-pager", "--exit-code",
+                    "diff", temp_dir, "--state", state_path, "--no-packages", "--no-pager", "--exit-code",
                 })
                 harness.assert_equal(clean_code, 0)
                 harness.assert_true(clean_stdout:find("No changes planned.", 1, true) ~= nil)
@@ -158,7 +158,7 @@ local test_cases = {
                 write_demo_config(temp_dir, false)
 
                 local abort_code, abort_stdout, abort_stderr = capture_cli({
-                    "apply", temp_dir, "--state", state_path, "--color", "never", "--no-pager",
+                    "apply", temp_dir, "--state", state_path, "--no-packages", "--color", "never", "--no-pager",
                 }, { "n" })
                 harness.assert_equal(abort_code, 0)
                 harness.assert_equal(abort_stderr, "")
@@ -166,7 +166,7 @@ local test_cases = {
                 harness.assert_equal(core.stat(state_path), nil)
 
                 local apply_code, apply_stdout, apply_stderr = capture_cli({
-                    "apply", temp_dir, "--state", state_path, "--color", "never", "--no-pager",
+                    "apply", temp_dir, "--state", state_path, "--no-packages", "--color", "never", "--no-pager",
                 }, { "y" })
                 harness.assert_equal(apply_code, 0)
                 harness.assert_equal(apply_stderr, "")
@@ -177,7 +177,7 @@ local test_cases = {
                 harness.assert_deep_equal(loaded_state.providers.demo, { value = "desired" })
 
                 local noop_code, noop_stdout = capture_cli({
-                    "apply", temp_dir, "--state", state_path, "--skip", "--no-pager",
+                    "apply", temp_dir, "--state", state_path, "--no-packages", "--skip", "--no-pager",
                 })
                 harness.assert_equal(noop_code, 0)
                 harness.assert_true(noop_stdout:find("No changes to apply.", 1, true) ~= nil)
@@ -195,7 +195,7 @@ local test_cases = {
                 write_demo_config(temp_dir, true)
 
                 local exit_code, _, stderr_text = capture_cli({
-                    "apply", temp_dir, "--state", state_path, "--skip", "--no-pager",
+                    "apply", temp_dir, "--state", state_path, "--no-packages", "--skip", "--no-pager",
                 })
                 harness.assert_equal(exit_code, 1)
                 harness.assert_true(stderr_text:find("requires root privileges", 1, true) ~= nil, stderr_text)
@@ -233,7 +233,7 @@ return {
                 assert(core.write_atomic(config_dir .. "/init.lua", v1_config))
 
                 local diff_code, diff_stdout, diff_stderr = capture_cli({
-                    "diff", config_dir, "--state", state_path, "--color", "never", "--no-pager", "--exit-code",
+                    "diff", config_dir, "--state", state_path, "--no-packages", "--color", "never", "--no-pager", "--exit-code",
                 })
                 harness.assert_equal(diff_code, 2, diff_stderr)
                 harness.assert_true(diff_stdout:find("== Global Files ==", 1, true) ~= nil, diff_stdout)
@@ -256,7 +256,7 @@ return {
 
                 assert(core.remove(state_path))
                 local adopt_diff_code, adopt_diff_stdout = capture_cli({
-                    "diff", config_dir, "--state", state_path, "--no-pager", "--exit-code",
+                    "diff", config_dir, "--state", state_path, "--no-packages", "--no-pager", "--exit-code",
                 })
                 harness.assert_equal(adopt_diff_code, 0)
                 harness.assert_true(adopt_diff_stdout:find("No changes planned.", 1, true) ~= nil, adopt_diff_stdout)
@@ -289,6 +289,54 @@ return {
                 harness.assert_equal(core.stat(target_file), nil)
                 local post_remove_state = state_module.load(state_path)
                 harness.assert_deep_equal(post_remove_state.providers.files.managed, {})
+            end)
+        end,
+    },
+    {
+        name = "diff CLI supports --offline and --no-packages flags without touching pacman",
+        run = function()
+            harness.with_temp_dir("cli-m4-flags", function(temp_dir)
+                local state_path = temp_dir .. "/state.json"
+                local offline_config = [[
+return {
+    providers = {
+        pacman = {
+            options = {
+                exec_fn = function(argv)
+                    if argv[1] == "pacman" and argv[2] == "-Qi" then
+                        return { code = 0, stdout = "", stderr = "" }
+                    end
+                    return { code = 0, stdout = "", stderr = "" }
+                end,
+            },
+        },
+    },
+    packages = {
+        pacman = { "tree" },
+    },
+}
+]]
+                assert(core.write_atomic(temp_dir .. "/init.lua", offline_config))
+
+                local online_code, online_stdout = capture_cli({
+                    "diff", temp_dir, "--state", state_path, "--color", "never", "--no-pager", "--exit-code",
+                })
+                harness.assert_equal(online_code, 2)
+                harness.assert_true(online_stdout:find("upgrade system", 1, true) ~= nil, online_stdout)
+                harness.assert_true(online_stdout:find("install tree", 1, true) ~= nil, online_stdout)
+
+                local offline_code, offline_stdout = capture_cli({
+                    "diff", temp_dir, "--state", state_path, "--offline", "--color", "never", "--no-pager", "--exit-code",
+                })
+                harness.assert_equal(offline_code, 2)
+                harness.assert_equal(offline_stdout:find("upgrade system", 1, true), nil)
+                harness.assert_true(offline_stdout:find("offline cache (-U)", 1, true) ~= nil, offline_stdout)
+
+                local no_pkg_code, no_pkg_stdout = capture_cli({
+                    "diff", temp_dir, "--state", state_path, "--no-packages", "--color", "never", "--no-pager", "--exit-code",
+                })
+                harness.assert_equal(no_pkg_code, 0)
+                harness.assert_true(no_pkg_stdout:find("No changes planned.", 1, true) ~= nil, no_pkg_stdout)
             end)
         end,
     },

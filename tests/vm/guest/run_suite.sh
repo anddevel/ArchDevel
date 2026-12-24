@@ -211,7 +211,7 @@ test_global_files_mode_drift_and_idempotency() {
     # Idempotent re-diff returns exit code 0
     local diff_output=""
     local diff_code=0
-    diff_output="$("${ARCHDEVEL}" diff "${FIXTURES}/01_files" --no-pager --color never --exit-code --state "${state_path}")" || diff_code=$?
+    diff_output="$("${ARCHDEVEL}" diff "${FIXTURES}/01_files" --no-packages --no-pager --color never --exit-code --state "${state_path}")" || diff_code=$?
     assert_eq "${diff_code}" "0" "idempotent diff exit code"
     assert_contains "${diff_output}" "No changes planned." "idempotent diff text"
 
@@ -219,7 +219,7 @@ test_global_files_mode_drift_and_idempotency() {
     chmod 0644 /etc/archdevel-test/inline.conf
     local drift_output=""
     local drift_code=0
-    drift_output="$("${ARCHDEVEL}" diff "${FIXTURES}/01_files" --no-pager --color never --exit-code --state "${state_path}")" || drift_code=$?
+    drift_output="$("${ARCHDEVEL}" diff "${FIXTURES}/01_files" --no-packages --no-pager --color never --exit-code --state "${state_path}")" || drift_code=$?
     assert_eq "${drift_code}" "2" "mode drift diff exit code"
     assert_contains "${drift_output}" "0644 -> 0600" "mode drift reported"
 
@@ -318,7 +318,7 @@ test_users_and_nested_dotfiles() {
 
     local diff_output=""
     local diff_code=0
-    diff_output="$("${ARCHDEVEL}" diff "${FIXTURES}/03_users/v2" --no-pager --color never --exit-code --state "${state_path}")" || diff_code=$?
+    diff_output="$("${ARCHDEVEL}" diff "${FIXTURES}/03_users/v2" --no-packages --no-pager --color never --exit-code --state "${state_path}")" || diff_code=$?
     assert_eq "${diff_code}" "0" "users v2 idempotent diff exit code"
     assert_contains "${diff_output}" "No changes planned." "users v2 idempotent diff"
 }
@@ -334,7 +334,7 @@ test_systemd_system_and_user_units() {
     assert_file_exists /var/tmp/archdevel-systemd-ran
 
     local diff_output
-    diff_output="$("${ARCHDEVEL}" diff "${FIXTURES}/04_systemd/enable" --no-pager --color never --state "${state_path}")"
+    diff_output="$("${ARCHDEVEL}" diff "${FIXTURES}/04_systemd/enable" --no-packages --no-pager --color never --state "${state_path}")"
     assert_contains "${diff_output}" "No changes planned." "systemd enable idempotent diff"
 
     "${ARCHDEVEL}" apply "${FIXTURES}/04_systemd/disable" --no-packages --skip --no-pager --state "${state_path}"
@@ -387,7 +387,7 @@ test_strict_mode_pruning_and_lockout_failsafe() {
     # SUDO_USER lockout failsafe must block diff/plan before removing active sudo user
     local failsafe_output=""
     local failsafe_code=0
-    failsafe_output="$(SUDO_USER=adstrict "${ARCHDEVEL}" diff "${FIXTURES}/07_strict/v2" --no-pager --color never --state "${state_path}" 2>&1)" || failsafe_code=$?
+    failsafe_output="$(SUDO_USER=adstrict "${ARCHDEVEL}" diff "${FIXTURES}/07_strict/v2" --no-packages --no-pager --color never --state "${state_path}" 2>&1)" || failsafe_code=$?
     if [[ "${failsafe_code}" -eq 0 ]]; then
         log_fail "lockout failsafe unexpectedly allowed removing SUDO_USER=adstrict"
         return 1
@@ -447,10 +447,10 @@ test_validate_cmd_and_binary_files() {
     assert_eq "${destination_sum}" "${source_sum}" "binary file sha256 matches"
 
     # diff --json must remain valid UTF-8 even with binary files
-    "${ARCHDEVEL}" diff "${FIXTURES}/09_validate_and_binary/good" --json --state "${state_path}" >/dev/null
+    "${ARCHDEVEL}" diff "${FIXTURES}/09_validate_and_binary/good" --no-packages --json --state "${state_path}" >/dev/null
 
     local diff_output
-    diff_output="$("${ARCHDEVEL}" diff "${FIXTURES}/09_validate_and_binary/good" --no-pager --color never --state "${state_path}")"
+    diff_output="$("${ARCHDEVEL}" diff "${FIXTURES}/09_validate_and_binary/good" --no-packages --no-pager --color never --state "${state_path}")"
     assert_contains "${diff_output}" "No changes planned." "binary file idempotent diff"
 }
 
@@ -461,7 +461,7 @@ test_diff_hooks_and_lockfile() {
     rm -rf /etc/archdevel-test/inline.conf /etc/archdevel-test/from-source.conf /etc/archdevel-test/link.conf "${state_path}" "${state_path}.lock"
 
     local diff_output
-    diff_output="$("${ARCHDEVEL}" diff "${FIXTURES}/01_files" --no-pager --color never --state "${state_path}")"
+    diff_output="$("${ARCHDEVEL}" diff "${FIXTURES}/01_files" --no-packages --no-pager --color never --state "${state_path}")"
     assert_contains "${diff_output}" "== Planned Hooks ==" "diff shows planned hooks section"
     assert_contains "${diff_output}" "inline_changed" "diff lists on_change hook"
     assert_contains "${diff_output}" "post_apply" "diff lists post_apply hook"
@@ -496,7 +496,7 @@ test_systemd_boot_only_and_global_user() {
     assert_eq "$(readlink /home/adnobus/.config/systemd/user/default.target.wants/archdevel-nobus.service)" "/home/adnobus/.config/systemd/user/archdevel-nobus.service" "bus-less user unit symlink target"
 
     local diff_output
-    diff_output="$("${ARCHDEVEL}" diff "${FIXTURES}/12_systemd_graphical/enable" --no-pager --color never --state "${state_path}")"
+    diff_output="$("${ARCHDEVEL}" diff "${FIXTURES}/12_systemd_graphical/enable" --no-packages --no-pager --color never --state "${state_path}")"
     assert_contains "${diff_output}" "No changes planned." "graphical systemd enable idempotent diff"
 
     "${ARCHDEVEL}" apply "${FIXTURES}/12_systemd_graphical/disable" --no-packages --skip --no-pager --state "${state_path}"
@@ -538,6 +538,112 @@ test_serializers_and_boot_only_flag() {
 }
 
 
+# 11. Custom backends (root template, as_user template, Lua-native callback) and strict removals
+test_custom_backends() {
+    local root_db="/var/tmp/adtest-root.db"
+    local user_dir="/var/tmp/adtest-user-dir"
+    local user_db="${user_dir}/user.db"
+    local user_log="${user_dir}/backend.log"
+    local lua_db="/var/tmp/adtest-lua.db"
+    local lua_offline_marker="/var/tmp/adtest-lua-offline.marker"
+    local state_path="${STATE_DIR}/11_backends.json"
+
+    if ! id adtest1 >/dev/null 2>&1; then
+        useradd -m -s /bin/bash -G wheel adtest1
+    fi
+
+    rm -rf "${root_db}" "${user_dir}" "${lua_db}" "${lua_offline_marker}" "${state_path}"
+    touch "${root_db}" "${lua_db}"
+    mkdir -p "${user_dir}"
+    touch "${user_db}" "${user_log}"
+    chown -R adtest1:adtest1 "${user_dir}"
+
+    cat >/usr/local/bin/adtest-mock-pkg <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+db="$1"
+action="$2"
+pkg="${3:-}"
+touch "${db}"
+case "${action}" in
+    list) cat "${db}" ;;
+    install) grep -qxF "${pkg}" "${db}" || echo "${pkg}" >> "${db}" ;;
+    remove) grep -vxF "${pkg}" "${db}" > "${db}.tmp" || true; mv -f "${db}.tmp" "${db}" ;;
+    *) exit 1 ;;
+esac
+EOF
+    chmod 0755 /usr/local/bin/adtest-mock-pkg
+
+    cat >/usr/local/bin/adtest-mock-user-pkg <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+user_dir="/var/tmp/adtest-user-dir"
+db="${user_dir}/user.db"
+whoami_now="$(id -un)"
+if [[ "${whoami_now}" != "adtest1" ]]; then
+    echo "expected as_user backend to run as adtest1, got ${whoami_now}" >&2
+    exit 1
+fi
+echo "${whoami_now} $*" >> "${user_dir}/backend.log"
+exec /usr/local/bin/adtest-mock-pkg "${db}" "$@"
+EOF
+    chmod 0755 /usr/local/bin/adtest-mock-user-pkg
+
+    "${ARCHDEVEL}" apply "${FIXTURES}/05_backends/v1" --offline --skip --no-pager --state "${state_path}"
+    assert_contains "$(cat "${root_db}")" "alpha" "mockroot alpha installed"
+    assert_contains "$(cat "${root_db}")" "beta" "mockroot beta installed"
+    assert_contains "$(cat "${user_db}")" "u-one" "mockuser u-one installed"
+    assert_contains "$(cat "${user_log}")" "adtest1 install u-one" "mockuser ran as adtest1"
+    assert_contains "$(cat "${lua_db}")" "lua-one" "mocklua lua-one installed"
+    assert_contains "$(cat "${lua_db}")" "lua-two" "mocklua lua-two installed"
+    assert_file_exists "${lua_offline_marker}"
+
+    "${ARCHDEVEL}" apply "${FIXTURES}/05_backends/v2" --offline --skip --no-pager --state "${state_path}"
+    assert_contains "$(cat "${root_db}")" "alpha" "mockroot alpha kept"
+    assert_not_contains "$(cat "${root_db}")" "beta" "mockroot beta removed in strict mode"
+    assert_not_contains "$(cat "${user_db}")" "u-one" "mockuser u-one removed in strict mode"
+    assert_contains "$(cat "${lua_db}")" "lua-one" "mocklua lua-one kept"
+    assert_not_contains "$(cat "${lua_db}")" "lua-two" "mocklua lua-two removed in strict mode"
+
+    rm -f /usr/local/bin/adtest-mock-pkg /usr/local/bin/adtest-mock-user-pkg
+}
+
+
+# 12. Real pacman install, idempotent offline diff, online upgrade diff, and strict removal
+test_real_pacman_install_and_strict_remove() {
+    if [[ "${OFFLINE}" -eq 1 ]]; then
+        echo "  --offline specified; skipping live pacman test"
+        return 77
+    fi
+
+    if ! pacman -Sy --noconfirm >/dev/null 2>&1; then
+        echo "  pacman mirror sync unavailable; skipping live pacman test"
+        return 77
+    fi
+
+    local state_path="${STATE_DIR}/12_pacman.json"
+    rm -f "${state_path}"
+
+    "${ARCHDEVEL}" apply "${FIXTURES}/08_pacman/install" --skip --no-pager --state "${state_path}"
+    pacman -Q tree >/dev/null
+
+    local offline_diff
+    offline_diff="$("${ARCHDEVEL}" diff "${FIXTURES}/08_pacman/install" --offline --no-pager --color never --state "${state_path}")"
+    assert_contains "${offline_diff}" "No changes planned." "pacman install idempotent offline diff"
+
+    local online_diff
+    online_diff="$("${ARCHDEVEL}" diff "${FIXTURES}/08_pacman/install" --no-pager --color never --state "${state_path}")"
+    assert_contains "${online_diff}" "upgrade system" "online diff shows pacman upgrade"
+    assert_not_contains "${online_diff}" "install tree" "online diff does not reinstall tree"
+
+    "${ARCHDEVEL}" apply "${FIXTURES}/08_pacman/remove" --offline --skip --no-pager --state "${state_path}"
+    if pacman -Q tree >/dev/null 2>&1; then
+        log_fail "tree should have been removed by strict mode"
+        return 1
+    fi
+}
+
+
 run_test "01_non_root_refusal" test_non_root_refusal
 run_test "02_global_files_mode_drift_and_idempotency" test_global_files_mode_drift_and_idempotency
 run_test "03_interactive_conflicts_and_symlink_safety" test_interactive_conflicts_and_symlink_safety
@@ -548,6 +654,8 @@ run_test "07_validate_cmd_and_binary_files" test_validate_cmd_and_binary_files
 run_test "08_diff_hooks_and_lockfile" test_diff_hooks_and_lockfile
 run_test "09_systemd_boot_only_and_global_user" test_systemd_boot_only_and_global_user
 run_test "10_serializers_and_boot_only_flag" test_serializers_and_boot_only_flag
+run_test "11_custom_backends_and_lua_provider" test_custom_backends
+run_test "12_real_pacman_install_and_strict_remove" test_real_pacman_install_and_strict_remove
 
 printf '\n=== Summary ===\n'
 printf 'Passed:  %d\n' "${PASS_COUNT}"
