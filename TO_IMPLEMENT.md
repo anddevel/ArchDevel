@@ -92,8 +92,9 @@ Delivers full --no-packages dotfile/config/user/systemd applies end-to-end.
 stdlib/providers/pacman.lua: local-DB (pacman -Qi) parser & strict resolver (Provides, groups, transitive Depends On BFS, --asexplicit/--asdeps, orphans), -Syuw → -Su staging + interactive [c]ache/[s]kip/[a]bort fallback, --offline cache resolver, --no-packages, base & last-kernel failsafe.
 stdlib/providers/backends.lua: generic extra package backends / Lua-native AUR providers (as_user, uses_pacman_db).
 
-## Milestone 5 — Companion Subcommands, Reference Configs & New E2E Suite
+## Milestone 5 — Companion Subcommands, Reference Configs & New E2E Suite (Completed)
 
-archdevel init live-system starter config generator in stdlib/.
-archdevel btrfs-apply Btrfs snapshot + systemd-nspawn subcommand in stdlib/.
-Minimal reference configs (declarative + custom provider override example) and fresh E2E tests.
+- [x] `stdlib/starter.lua`: `archdevel init <output-dir> [--leaf-only] [--with-systemd] [--force]` live-system starter config generator.
+- [x] `stdlib/btrfs_apply.lua`: `archdevel btrfs-apply <config> [--snapshot-dir PATH] [--no-switch] [--console MODE] [apply flags...]` Btrfs snapshot + `systemd-nspawn` subcommand with `ARCHDEVEL_LIB` propagation and automatic rollback.
+- [x] Reference configs in `examples/minimal/` (declarative starter) and `examples/custom-provider/` (in-config `providers.sysctl` + `ARCHDEVEL_LIB` wrapper over `core.builtin("archdevel.providers.files")`).
+- [x] Host-side unit tests (`tests/stdlib/test_starter.lua`, `tests/stdlib/test_btrfs_apply.lua`, `tests/stdlib/test_examples.lua`), VM E2E tests (13–15 in `tests/vm/guest/run_suite.sh`), and CI validation steps.

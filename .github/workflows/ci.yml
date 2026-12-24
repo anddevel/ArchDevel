@@ -41,3 +41,13 @@ jobs:
 
       - name: Build binary
         run: cargo build --locked
+
+      - name: Run Lua stdlib tests
+        run: ./target/debug/archdevel eval tests/stdlib/run.lua
+
+      - name: Validate reference configs
+        run: |
+          ./target/debug/archdevel validate examples/minimal
+          ./target/debug/archdevel validate examples/custom-provider
+          ARCHDEVEL_LIB=examples/custom-provider/lib ./target/debug/archdevel validate examples/custom-provider
+          ARCHDEVEL_LIB=examples/custom-provider/lib ./target/debug/archdevel diff examples/custom-provider --no-packages --no-pager --color never --state /tmp/ci-custom-provider-state.json | grep -F "custom ARCHDEVEL_LIB override:"

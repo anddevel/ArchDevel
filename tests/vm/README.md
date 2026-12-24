@@ -117,7 +117,7 @@ To keep a permanent Arch Linux VM initialized from the same cached cloud image (
 ./tests/vm/persistent.sh destroy --name main --yes
 ```
 
-## E2E Test Scenarios (Milestones 1–3, `--no-packages`)
+## E2E Test Scenarios (Milestones 1–5)
 
 | # | Test | What it verifies |
 |---|------|------------------|
@@ -131,3 +131,8 @@ To keep a permanent Arch Linux VM initialized from the same cached cloud image (
 | 08 | `08_diff_hooks_and_lockfile` | `diff` displays `== Planned Hooks ==` (`on_change` / `post_apply`) and live PID lockfile blocks concurrent `apply` |
 | 09 | `09_systemd_boot_only_and_global_user` | Boot-only system units (no `--now`), `systemctl --global` user units, bus-less per-user units (`--user --root=/`), and `archdevel.dir_files` |
 | 10 | `10_serializers_and_boot_only_flag` | Built-in `archdevel.to_json`, `archdevel.to_ini`, `archdevel.to_toml`, and `--boot-only` CLI flag suppressing `--now` |
+| 11 | `11_custom_backends_and_lua_provider` | Root/as_user command-template backends, Lua-native backend callbacks, and strict-mode removals |
+| 12 | `12_real_pacman_install_and_strict_remove` | Live `pacman` install, idempotent offline diff, online upgrade diff, and strict removal (skipped under `--offline`) |
+| 13 | `13_init_live_system_config` | `archdevel init` live config generation (`--with-systemd`, `--leaf-only`), overwrite refusal without `--force`, and `validate`/`diff` on generated output |
+| 14 | `14_btrfs_apply_transactional` | Non-Btrfs `/` refusal on ext4 VMs; on Btrfs `/`, snapshot isolation (`--no-switch`) and automatic snapshot deletion on failure |
+| 15 | `15_custom_provider_and_stdlib_override` | `examples/custom-provider` (`providers.sysctl`) plus `ARCHDEVEL_LIB` override wrapping `core.builtin("archdevel.providers.files")` and idempotent re-diff |

@@ -14,6 +14,9 @@ local test_modules = {
     "test_users",
     "test_systemd",
     "test_diff_apply_cli",
+    "test_starter",
+    "test_btrfs_apply",
+    "test_examples",
 }
 
 local total_passed = 0

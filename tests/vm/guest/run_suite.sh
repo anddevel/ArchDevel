@@ -644,6 +644,123 @@ test_real_pacman_install_and_strict_remove() {
 }
 
 
+# 13. Live-system starter config generator (`archdevel init`)
+test_init_live_system_config() {
+    local init_directory="/var/tmp/archdevel-init-test"
+    local state_path="${STATE_DIR}/13_init.json"
+    rm -rf "${init_directory}" "${state_path}"
+
+    "${ARCHDEVEL}" init "${init_directory}" --with-systemd >/dev/null
+    assert_file_exists "${init_directory}/init.lua"
+    assert_file_exists "${init_directory}/profiles/packages.lua"
+
+    local refuse_output=""
+    local refuse_code=0
+    refuse_output="$("${ARCHDEVEL}" init "${init_directory}" 2>&1)" || refuse_code=$?
+    if [[ "${refuse_code}" -eq 0 ]]; then
+        log_fail "archdevel init unexpectedly overwrote existing files without --force"
+        return 1
+    fi
+    assert_contains "${refuse_output}" "--force" "init overwrite refusal mentions --force"
+
+    "${ARCHDEVEL}" init "${init_directory}" --leaf-only --with-systemd --force >/dev/null
+    "${ARCHDEVEL}" validate "${init_directory}" >/dev/null
+    "${ARCHDEVEL}" diff "${init_directory}" --no-packages --no-pager --color never --state "${state_path}" >/dev/null
+    rm -rf "${init_directory}"
+}
+
+
+# 14. Transactional Btrfs apply (`archdevel btrfs-apply`)
+test_btrfs_apply_transactional() {
+    local state_path="${STATE_DIR}/14_btrfs.json"
+    local snapshot_directory="/var/tmp/archdevel-btrfs-snaps"
+    local tx_file="/etc/archdevel-test/btrfs-tx.conf"
+    rm -rf "${state_path}" "${tx_file}" "${snapshot_directory}"
+
+    local root_fstype
+    root_fstype="$(findmnt -n -o FSTYPE / 2>/dev/null || echo unknown)"
+    if [[ "${root_fstype}" != "btrfs" ]]; then
+        local error_output=""
+        local exit_code=0
+        error_output="$("${ARCHDEVEL}" btrfs-apply "${FIXTURES}/01_files" --no-packages --skip --state "${state_path}" 2>&1)" || exit_code=$?
+        if [[ "${exit_code}" -eq 0 ]]; then
+            log_fail "btrfs-apply unexpectedly succeeded on non-btrfs root (${root_fstype})"
+            return 1
+        fi
+        assert_contains "${error_output}" "Btrfs" "non-btrfs refusal message"
+        return 0
+    fi
+
+    "${ARCHDEVEL}" btrfs-apply "${FIXTURES}/11_btrfs_tx" \
+        --no-switch \
+        --snapshot-dir "${snapshot_directory}" \
+        --no-packages --skip --no-pager --state "${state_path}" >/dev/null
+
+    local created_snapshot
+    created_snapshot="$(find "${snapshot_directory}" -maxdepth 1 -mindepth 1 -name 'tx-*' | head -n 1 || true)"
+    if [[ -z "${created_snapshot}" ]]; then
+        log_fail "expected btrfs-apply --no-switch to keep a snapshot under ${snapshot_directory}"
+        return 1
+    fi
+    assert_file_exists "${created_snapshot}${tx_file}"
+    assert_eq "$(cat "${created_snapshot}${tx_file}")" "btrfs-tx-ok" "snapshot contains applied file"
+    assert_file_missing "${tx_file}"
+    btrfs subvolume delete "${created_snapshot}" >/dev/null
+
+    local fail_code=0
+    set +e
+    "${ARCHDEVEL}" btrfs-apply "${FIXTURES}/11_btrfs_tx_bad" \
+        --no-switch \
+        --snapshot-dir "${snapshot_directory}" \
+        --no-packages --skip --no-pager --state "${state_path}" </dev/null >/dev/null 2>&1
+    fail_code=$?
+    set -e
+    if [[ "${fail_code}" -eq 0 ]]; then
+        log_fail "expected failing btrfs-apply to return non-zero"
+        return 1
+    fi
+    local leftover_snapshot
+    leftover_snapshot="$(find "${snapshot_directory}" -maxdepth 1 -mindepth 1 -name 'tx-*' | head -n 1 || true)"
+    if [[ -n "${leftover_snapshot}" ]]; then
+        btrfs subvolume delete "${leftover_snapshot}" >/dev/null || true
+        log_fail "failed btrfs-apply left snapshot behind: ${leftover_snapshot}"
+        return 1
+    fi
+    rm -rf "${snapshot_directory}"
+}
+
+
+# 15. Custom in-config provider + ARCHDEVEL_LIB core.builtin wrapper override
+test_custom_provider_and_stdlib_override() {
+    local example_directory="${TEST_ROOT}/examples/custom-provider"
+    local override_directory="${example_directory}/lib"
+    local state_path="${STATE_DIR}/15_custom_provider.json"
+    local global_file="/etc/archdevel-custom-example.conf"
+    local sysctl_file="/etc/sysctl.d/99-archdevel-example.conf"
+    rm -f "${state_path}" "${global_file}" "${sysctl_file}"
+
+    local diff_output
+    diff_output="$(ARCHDEVEL_LIB="${override_directory}" "${ARCHDEVEL}" diff "${example_directory}" --no-packages --no-pager --color never --state "${state_path}")"
+    assert_contains "${diff_output}" "custom ARCHDEVEL_LIB override:" "ARCHDEVEL_LIB audit warning"
+    assert_contains "${diff_output}" "Sysctl Settings" "custom sysctl provider section"
+
+    ARCHDEVEL_LIB="${override_directory}" "${ARCHDEVEL}" apply "${example_directory}" --no-packages --skip --no-pager --state "${state_path}" >/dev/null
+    assert_file_exists "${global_file}"
+    assert_eq "$(cat "${global_file}")" "managed=true" "custom example global file content"
+    assert_file_exists "${sysctl_file}"
+    assert_contains "$(cat "${sysctl_file}")" "net.ipv4.ip_forward = 0" "custom sysctl ip_forward"
+    assert_contains "$(cat "${sysctl_file}")" "vm.swappiness = 10" "custom sysctl swappiness"
+
+    local idempotent_output=""
+    local idempotent_code=0
+    idempotent_output="$(ARCHDEVEL_LIB="${override_directory}" "${ARCHDEVEL}" diff "${example_directory}" --no-packages --no-pager --color never --exit-code --state "${state_path}")" || idempotent_code=$?
+    assert_eq "${idempotent_code}" "0" "custom provider idempotent diff exit code"
+    assert_contains "${idempotent_output}" "No changes planned." "custom provider idempotent diff text"
+
+    rm -f "${global_file}" "${sysctl_file}"
+}
+
+
 run_test "01_non_root_refusal" test_non_root_refusal
 run_test "02_global_files_mode_drift_and_idempotency" test_global_files_mode_drift_and_idempotency
 run_test "03_interactive_conflicts_and_symlink_safety" test_interactive_conflicts_and_symlink_safety
@@ -656,6 +773,9 @@ run_test "09_systemd_boot_only_and_global_user" test_systemd_boot_only_and_globa
 run_test "10_serializers_and_boot_only_flag" test_serializers_and_boot_only_flag
 run_test "11_custom_backends_and_lua_provider" test_custom_backends
 run_test "12_real_pacman_install_and_strict_remove" test_real_pacman_install_and_strict_remove
+run_test "13_init_live_system_config" test_init_live_system_config
+run_test "14_btrfs_apply_transactional" test_btrfs_apply_transactional
+run_test "15_custom_provider_and_stdlib_override" test_custom_provider_and_stdlib_override
 
 printf '\n=== Summary ===\n'
 printf 'Passed:  %d\n' "${PASS_COUNT}"

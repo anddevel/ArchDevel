@@ -38,6 +38,8 @@ local function print_usage()
         .. "  archdevel validate <config> [--mode additive|strict] [--json]\n"
         .. "  archdevel diff <config> [--mode additive|strict] [--state PATH] [--offline] [--no-packages] [--color auto|always|never] [--no-pager] [--json] [--exit-code]\n"
         .. "  archdevel apply <config> [--mode additive|strict] [--state PATH] [--skip] [--offline] [--no-packages] [--boot-only] [--color auto|always|never] [--no-pager]\n"
+        .. "  archdevel init <output-dir> [--leaf-only] [--with-systemd] [--force]\n"
+        .. "  archdevel btrfs-apply <config> [--snapshot-dir PATH] [--no-switch] [--console MODE] [--mode additive|strict] [--state PATH] [--skip] [--offline] [--no-packages] [--boot-only] [--color auto|always|never] [--no-pager] [-- <apply-args...>]\n"
         .. "  archdevel eval <script.lua> [args...]\n"
         .. "\n"
         .. "Environment:\n"
@@ -462,6 +464,10 @@ function init_module.main(raw_arguments)
         return run_diff(extract_tail_arguments(raw_arguments, 2))
     elseif command == "apply" then
         return run_apply(extract_tail_arguments(raw_arguments, 2))
+    elseif command == "init" then
+        return require("archdevel.starter").run(extract_tail_arguments(raw_arguments, 2))
+    elseif command == "btrfs-apply" then
+        return require("archdevel.btrfs_apply").run(extract_tail_arguments(raw_arguments, 2))
     elseif command == "eval" then
         return run_eval(extract_tail_arguments(raw_arguments, 2))
     end
