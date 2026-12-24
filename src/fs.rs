@@ -302,10 +302,20 @@ pub fn register_fs_primitives(lua_state: &Lua, core_table: &Table) -> Result<()>
         })
         .map_err(|error| anyhow!("{error}"))?;
 
+    let realpath_function = lua_state
+        .create_function(|lua_context, target_path_text: String| match fs::canonicalize(&target_path_text) {
+            Ok(canonical_path) => {
+                lua_ok_value(Value::String(lua_context.create_string(canonical_path.to_string_lossy().as_ref())?))
+            }
+            Err(canonicalize_error) => lua_err_pair(lua_context, canonicalize_error.to_string()),
+        })
+        .map_err(|error| anyhow!("{error}"))?;
+
     core_table.set("stat", stat_function).map_err(|error| anyhow!("{error}"))?;
     core_table.set("read", read_function).map_err(|error| anyhow!("{error}"))?;
     core_table.set("write_atomic", write_atomic_function).map_err(|error| anyhow!("{error}"))?;
     core_table.set("symlink_atomic", symlink_atomic_function).map_err(|error| anyhow!("{error}"))?;
     core_table.set("remove", remove_function).map_err(|error| anyhow!("{error}"))?;
-    core_table.set("walk", walk_function).map_err(|error| anyhow!("{error}"))
+    core_table.set("walk", walk_function).map_err(|error| anyhow!("{error}"))?;
+    core_table.set("realpath", realpath_function).map_err(|error| anyhow!("{error}"))
 }

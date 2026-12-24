@@ -41,6 +41,7 @@ Modules embedded from `stdlib/` live under the `archdevel.*` namespace:
 | `core.symlink_atomic(target, link, opts)` | Sibling temp symlink + optional `owner` (`lchown`) + atomic `rename` |
 | `core.remove(path)` | Remove file, symlink, or empty directory (`NotFound` is a no-op) |
 | `core.walk(dir)` | Recursively list entries (`{ relative, path, kind }`), sorted, never following symlinked directories |
+| `core.realpath(path)` | Resolve canonical absolute path via `fs::canonicalize` (`nil, err` on failure) |
 | `core.is_root()` | True when effective UID (from `/proc/self/status`) is `0` |
 | `core.user_info(name)` | Lookup `/etc/passwd` + `/etc/group`: `{ name, uid, gid, home, shell, groups }` or `nil` |
 | `core.exec(argv, opts)` | Direct `execvp` with optional `as_user` (`runuser`), `capture`, `stdin`, `env`, `cwd` |

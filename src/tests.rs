@@ -122,6 +122,11 @@ fn fs_atomic_write_validate_symlink_stat_walk_and_remove() {
         local lst = core.stat(link)
         assert(lst.kind == "symlink" and lst.target == target)
 
+        local resolved, resolve_err = core.realpath(link)
+        assert(resolve_err == nil and resolved == core.realpath(target))
+        local missing_real, missing_real_err = core.realpath(ROOT .. "/does-not-exist")
+        assert(missing_real == nil and missing_real_err ~= nil)
+
         assert(core.remove(link))
         assert(core.stat(link) == nil)
         assert(core.remove(ROOT .. "/missing") == true)
@@ -232,4 +237,13 @@ fn c_module_loading_enabled_and_debug_omitted() {
         return true
     "#;
     assert!(lua_state.load(script).eval::<bool>().unwrap());
+}
+
+
+#[test]
+fn stdlib_lua_test_suite_passes() {
+    let runner_path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/stdlib/run.lua");
+    let runner_argument = runner_path.to_string_lossy().into_owned();
+    let exit_code = run_cli_with_lib_dir("archdevel", &["eval".into(), runner_argument], None).unwrap();
+    assert_eq!(exit_code, 0);
 }

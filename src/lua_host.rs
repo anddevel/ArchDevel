@@ -13,6 +13,9 @@ const ENTRY_MODULE_NAME: &str = "archdevel.init";
 const EMBEDDED_MODULES: &[(&str, &str)] = &[
     ("archdevel.init", include_str!("../stdlib/init.lua")),
     ("archdevel.args", include_str!("../stdlib/args.lua")),
+    ("archdevel.merge", include_str!("../stdlib/merge.lua")),
+    ("archdevel.serialize", include_str!("../stdlib/serialize.lua")),
+    ("archdevel.config", include_str!("../stdlib/config.lua")),
 ];
 
 
