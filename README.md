@@ -57,7 +57,7 @@ ARCHDEVEL_LIB=examples/custom-provider/lib ./target/debug/archdevel validate exa
 
 - `src/` — Minimal Rust microkernel (`main.rs`, `lua_host.rs`, `fs.rs`, `process.rs`, `lock.rs`, `tests.rs`)
 - `stdlib/` — Embedded Lua 5.4 stdlib (`init.lua`, `args.lua`, `config.lua`, `merge.lua`, `serialize.lua`, `state.lua`, `diff_text.lua`, `pipeline.lua`, `render.lua`, `starter.lua`, `btrfs_apply.lua`, and `providers/`)
-- `examples/` — Reference configs (`minimal/` declarative starter, `custom-provider/` in-config provider + `ARCHDEVEL_LIB` override)
+- `examples/` — Reference configs (`minimal/` declarative starter, `cachyos/` bootable CachyOS preset with dynamic CPU repo detection, `custom-provider/` in-config provider + `ARCHDEVEL_LIB` override)
 - `tests/stdlib/` — Host-side Lua unit tests
 - `tests/vm/` — Disposable Arch Linux QEMU/KVM E2E test harness
 - `DESIGN.md` — Microkernel design and `core.*` FFI specification
