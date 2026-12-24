@@ -318,8 +318,8 @@ function systemd_module.detect_environment(command_flags, options_table)
     local flag_boot_only = command_flags ~= nil and command_flags.boot_only == true
     local in_btrfs_tx = dependencies.env_getter(IN_BTRFS_TRANSACTION_ENV_VAR) == "1"
 
-    local root_stat = dependencies.stat_fn(ROOT_DIRECTORY_PATH)
-    local pid1_stat = dependencies.stat_fn(PID1_ROOT_DIRECTORY_PATH)
+    local root_stat = dependencies.stat_fn(ROOT_DIRECTORY_PATH, true)
+    local pid1_stat = dependencies.stat_fn(PID1_ROOT_DIRECTORY_PATH, true)
     local in_chroot = false
     if root_stat ~= nil
         and pid1_stat ~= nil
@@ -331,7 +331,7 @@ function systemd_module.detect_environment(command_flags, options_table)
         in_chroot = root_stat.dev ~= pid1_stat.dev or root_stat.ino ~= pid1_stat.ino
     end
 
-    local marker_stat = dependencies.stat_fn(SYSTEMD_BOOTED_MARKER_PATH)
+    local marker_stat = dependencies.stat_fn(SYSTEMD_BOOTED_MARKER_PATH, true)
     local no_systemd = marker_stat == nil or marker_stat.kind ~= "dir"
 
     local reasons = {}

@@ -247,6 +247,40 @@ local test_cases = {
             harness.assert_equal(direct_result.stdout, "ok")
         end,
     },
+    {
+        name = "core.stat follow_symlinks resolves directory targets and detect_environment passes true",
+        run = function()
+            harness.with_temp_dir("systemd-stat-follow", function(temp_dir)
+                local target_dir = temp_dir .. "/real_root"
+                local symlink_path = temp_dir .. "/root_link"
+                assert(core.write_atomic(target_dir .. "/marker", "ok"))
+                assert(core.symlink_atomic(target_dir, symlink_path))
+
+                local link_stat = core.stat(symlink_path)
+                local link_stat_nofollow = core.stat(symlink_path, false)
+                local target_stat = core.stat(target_dir)
+                local followed_stat = core.stat(symlink_path, true)
+
+                harness.assert_equal(link_stat.kind, "symlink")
+                harness.assert_equal(link_stat_nofollow.kind, "symlink")
+                harness.assert_equal(followed_stat.kind, "dir")
+                harness.assert_equal(followed_stat.dev, target_stat.dev)
+                harness.assert_equal(followed_stat.ino, target_stat.ino)
+            end)
+
+            local stat_calls = {}
+            systemd_module.detect_environment({}, {
+                stat_fn = function(path, follow_symlinks)
+                    stat_calls[path] = follow_symlinks
+                    return fake_live_stat(path)
+                end,
+                env_getter = function() return nil end,
+            })
+            harness.assert_equal(stat_calls["/"], true)
+            harness.assert_equal(stat_calls["/proc/1/root"], true)
+            harness.assert_equal(stat_calls["/run/systemd/system"], true)
+        end,
+    },
 }
 
 return function()

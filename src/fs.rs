@@ -228,9 +228,10 @@ fn collect_walk_entries(root_directory: &Path, current_directory: &Path, collect
 
 pub fn register_fs_primitives(lua_state: &Lua, core_table: &Table) -> Result<()> {
     let stat_function = lua_state
-        .create_function(|lua_context, target_path_text: String| {
+        .create_function(|lua_context, (target_path_text, follow_symlinks): (String, Option<bool>)| {
             let target_path = Path::new(&target_path_text);
-            let metadata = match fs::symlink_metadata(target_path) {
+            let metadata_result = if follow_symlinks.unwrap_or(false) { fs::metadata(target_path) } else { fs::symlink_metadata(target_path) };
+            let metadata = match metadata_result {
                 Ok(entry_metadata) => entry_metadata,
                 Err(stat_error) if stat_error.kind() == ErrorKind::NotFound => return lua_ok_value(Value::Nil),
                 Err(stat_error) => return lua_err_pair(lua_context, stat_error.to_string()),
