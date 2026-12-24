@@ -12,6 +12,9 @@ const PROC_STATUS_PATH: &str = "/proc/self/status";
 const PASSWD_PATH: &str = "/etc/passwd";
 const GROUP_PATH: &str = "/etc/group";
 const RUNUSER_BINARY: &str = "runuser";
+const STRIPPED_USER_ENV_VARS: &[&str] = &[
+    "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME",
+];
 
 #[derive(Debug, Clone)]
 pub struct UserRecord {
@@ -122,9 +125,24 @@ fn execute_command(
     };
 
     let mut command_builder = if let Some(target_username) = as_user {
-        let mut builder = Command::new(RUNUSER_BINARY);
-        builder.arg("-u").arg(target_username).arg("--").args(&command_arguments);
-        builder
+        let target_record = lookup_user_record(&target_username).ok().flatten();
+        let already_target_user = target_record.as_ref().is_some_and(|record| current_effective_uid().ok() == Some(record.uid));
+        if already_target_user {
+            let mut builder = Command::new(&command_arguments[0]);
+            builder.args(&command_arguments[1..]);
+            builder
+        } else {
+            let mut builder = Command::new(RUNUSER_BINARY);
+            builder.arg("-u").arg(&target_username).arg("--").args(&command_arguments);
+            for stripped_variable in STRIPPED_USER_ENV_VARS {
+                builder.env_remove(stripped_variable);
+            }
+            builder.env("USER", &target_username).env("LOGNAME", &target_username);
+            if let Some(record) = target_record {
+                builder.env("HOME", record.home);
+            }
+            builder
+        }
     } else {
         let mut builder = Command::new(&command_arguments[0]);
         builder.args(&command_arguments[1..]);

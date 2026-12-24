@@ -16,6 +16,14 @@ const EMBEDDED_MODULES: &[(&str, &str)] = &[
     ("archdevel.merge", include_str!("../stdlib/merge.lua")),
     ("archdevel.serialize", include_str!("../stdlib/serialize.lua")),
     ("archdevel.config", include_str!("../stdlib/config.lua")),
+    ("archdevel.state", include_str!("../stdlib/state.lua")),
+    ("archdevel.diff_text", include_str!("../stdlib/diff_text.lua")),
+    ("archdevel.pipeline", include_str!("../stdlib/pipeline.lua")),
+    ("archdevel.render", include_str!("../stdlib/render.lua")),
+    ("archdevel.providers.hooks", include_str!("../stdlib/providers/hooks.lua")),
+    ("archdevel.providers.files", include_str!("../stdlib/providers/files.lua")),
+    ("archdevel.providers.users", include_str!("../stdlib/providers/users.lua")),
+    ("archdevel.providers.systemd", include_str!("../stdlib/providers/systemd.lua")),
 ];
 
 

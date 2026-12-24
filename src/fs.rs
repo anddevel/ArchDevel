@@ -70,10 +70,15 @@ fn unique_sibling_temp_path(target_path: &Path) -> Result<PathBuf> {
 }
 
 
-fn ensure_parent_directory(target_path: &Path) -> Result<()> {
-    if let Some(parent_directory) = target_path.parent().filter(|path| !path.as_os_str().is_empty()) {
-        fs::create_dir_all(parent_directory)
-            .with_context(|| format!("failed to create directory {}", parent_directory.display()))?;
+fn ensure_parent_directory(target_path: &Path, owner_ids: Option<(u32, u32)>) -> Result<()> {
+    let Some(parent_directory) = target_path.parent().filter(|path| !path.as_os_str().is_empty()) else { return Ok(()) };
+    let mut missing_directories: Vec<&Path> = parent_directory.ancestors().take_while(|dir| !dir.as_os_str().is_empty() && !dir.exists()).collect();
+    missing_directories.reverse();
+    fs::create_dir_all(parent_directory).with_context(|| format!("failed to create directory {}", parent_directory.display()))?;
+    if let Some((user_id, group_id)) = owner_ids {
+        for created_directory in missing_directories {
+            chown(created_directory, Some(user_id), Some(group_id))?;
+        }
     }
     Ok(())
 }
@@ -100,7 +105,6 @@ fn run_validate_command(template_arguments: &[String], staged_path: &Path) -> Re
 
 
 fn write_atomic_inner(target_path: &Path, content_bytes: &[u8], options_table: Option<Table>) -> Result<()> {
-    ensure_parent_directory(target_path)?;
     let requested_mode = match options_table.as_ref() {
         Some(table) => parse_mode_value(table.get::<Option<Value>>("mode").map_err(|error| anyhow!("{error}"))?)?,
         None => None,
@@ -113,6 +117,11 @@ fn write_atomic_inner(target_path: &Path, content_bytes: &[u8], options_table: O
         Some(table) => table.get::<Option<Vec<String>>>("validate_cmd").map_err(|error| anyhow!("{error}"))?.unwrap_or_default(),
         None => Vec::new(),
     };
+    let backup_path: Option<String> = match options_table.as_ref() {
+        Some(table) => table.get::<Option<String>>("backup_path").map_err(|error| anyhow!("{error}"))?,
+        None => None,
+    };
+    ensure_parent_directory(target_path, owner_ids)?;
 
     let effective_mode = match requested_mode {
         Some(explicit_mode) => explicit_mode,
@@ -138,6 +147,11 @@ fn write_atomic_inner(target_path: &Path, content_bytes: &[u8], options_table: O
             chown(&staged_temp_path, Some(user_id), Some(group_id))?;
         }
         run_validate_command(&validate_command, &staged_temp_path)?;
+        if let Some(ref backup_target) = backup_path {
+            if fs::symlink_metadata(target_path).is_ok() {
+                fs::rename(target_path, backup_target).with_context(|| format!("failed to back up {} to {backup_target}", target_path.display()))?;
+            }
+        }
         fs::rename(&staged_temp_path, target_path)
             .with_context(|| format!("failed to rename into {}", target_path.display()))
     })();
@@ -150,17 +164,26 @@ fn write_atomic_inner(target_path: &Path, content_bytes: &[u8], options_table: O
 
 
 fn symlink_atomic_inner(link_target: &str, link_path: &Path, options_table: Option<Table>) -> Result<()> {
-    ensure_parent_directory(link_path)?;
     let owner_ids = match options_table.as_ref() {
         Some(table) => resolve_owner_ids(table.get::<Option<Value>>("owner").map_err(|error| anyhow!("{error}"))?)?,
         None => None,
     };
+    let backup_path: Option<String> = match options_table.as_ref() {
+        Some(table) => table.get::<Option<String>>("backup_path").map_err(|error| anyhow!("{error}"))?,
+        None => None,
+    };
+    ensure_parent_directory(link_path, owner_ids)?;
     let staged_temp_path = unique_sibling_temp_path(link_path)?;
     let link_outcome: Result<()> = (|| {
         symlink(link_target, &staged_temp_path)
             .with_context(|| format!("failed to create temp symlink {}", staged_temp_path.display()))?;
         if let Some((user_id, group_id)) = owner_ids {
             lchown(&staged_temp_path, Some(user_id), Some(group_id))?;
+        }
+        if let Some(ref backup_target) = backup_path {
+            if fs::symlink_metadata(link_path).is_ok() {
+                fs::rename(link_path, backup_target).with_context(|| format!("failed to back up {} to {backup_target}", link_path.display()))?;
+            }
         }
         fs::rename(&staged_temp_path, link_path)
             .with_context(|| format!("failed to rename symlink into {}", link_path.display()))
@@ -228,6 +251,8 @@ pub fn register_fs_primitives(lua_state: &Lua, core_table: &Table) -> Result<()>
             stat_table.set("uid", metadata.uid())?;
             stat_table.set("gid", metadata.gid())?;
             stat_table.set("size", metadata.len())?;
+            stat_table.set("dev", metadata.dev())?;
+            stat_table.set("ino", metadata.ino())?;
             if file_type.is_symlink() {
                 if let Ok(target_buffer) = fs::read_link(target_path) {
                     stat_table.set("target", target_buffer.to_string_lossy().into_owned())?;

@@ -3,6 +3,15 @@ local test_modules = {
     "test_serialize",
     "test_config",
     "test_validate_cli",
+    "test_state",
+    "test_diff_text",
+    "test_pipeline",
+    "test_render",
+    "test_hooks",
+    "test_files",
+    "test_users",
+    "test_systemd",
+    "test_diff_apply_cli",
 }
 
 local total_passed = 0
