@@ -1,8 +1,8 @@
-# archdevel (`minicore`)
+# archdevel
 
 A minimal single-binary **Rust microkernel (<= 1,000 gross SLOC including unit tests)** hosting an embedded, user-overridable **Lua 5.4** standard library (`stdlib/`).
 
-> **Branch status:** `minicore` separates low-level OS mechanism (Rust) from Arch Linux configuration policy (Lua). Milestones 1–5 are implemented in `stdlib/`; see [TO_IMPLEMENT.md](TO_IMPLEMENT.md) for the completed feature checklist.
+> **Architecture:** `archdevel` separates low-level OS mechanism (Rust) from Arch Linux configuration policy (Lua). All declarative config features, providers, and companion workflows live in `stdlib/`; see [TO_IMPLEMENT.md](TO_IMPLEMENT.md) for the completed feature checklist.
 
 ## Architecture
 
